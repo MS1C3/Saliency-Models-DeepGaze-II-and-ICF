@@ -409,45 +409,6 @@ class NormalizedVGG19(nn.Module):
 
 # Factory function that wires every method in NormalizedVGG19 together from a configuration object (cfg: the vgg_source).
 def build_vgg(cfg, normalization_images=None, device="cpu"):
-    """Build the frozen feature network according to cfg.vgg_source.
-
-    normalization_images: iterable of (B,H,W,3) uint8 tensors, only needed for
-    'torchvision' (unless scales were saved earlier).
-    """
-    vgg = NormalizedVGG19(cfg.feature_layers, source=cfg.vgg_source)
-    if cfg.vgg_source == "official":
-        assert os.path.exists(cfg.official_weights), \
-            f"{cfg.official_weights} not found: convert DeepGazeII.ckpt first (official.convert_tf_checkpoint)"
-        vgg.load_official(cfg.official_weights)
-    elif cfg.vgg_source == "gatys":
-        path = os.path.join(cfg.raw_dir, "vgg_conv.pth")
-        if not os.path.exists(path):
-            os.makedirs(cfg.raw_dir, exist_ok=True)
-            print("downloading normalized VGG-19 (Gatys et al.) ...")
-            urllib.request.urlretrieve(cfg.gatys_weights_url, path)
-        vgg.load_gatys(path)
-    elif cfg.vgg_source == "torchvision":
-        vgg.load_torchvision()
-        scale_path = os.path.join(cfg.raw_dir, "vgg19_torchvision_relu5_means.pt")
-        if os.path.exists(scale_path):
-            means = torch.load(scale_path)
-        else:
-            assert normalization_images is not None, "need images to normalize torchvision VGG"
-            vgg.to(device)
-            means = vgg.relu_means(normalization_images)
-            os.makedirs(cfg.raw_dir, exist_ok=True)
-            torch.save(means, scale_path)
-        vgg.set_normalization(means)
-    elif cfg.vgg_source == "random":  # unit tests only
-        torch.manual_seed(0)
-        for name in CONV_NAMES:
-            nn.init.kaiming_normal_(getattr(vgg, name).weight)
-    else:
-        raise ValueError(cfg.vgg_source)
-    vgg.eval()
-    return vgg.to(device)
-
-def build_vgg(cfg, normalization_images=None, device="cpu"):
     """Instantiate, load weights into, calibrate, and place a frozen NormalizedVGG19 backbone on device.
 
     Decouples model architecture (NormalizedVGG19) from environment setup: handling file checks, automatic weight downloads,
@@ -471,6 +432,7 @@ def build_vgg(cfg, normalization_images=None, device="cpu"):
         AssertionError: If 'official' weights are missing or 'torchvision' lacks calibration images.
         ValueError: If cfg.vgg_source is not one of the four supported options.
     """
+
     # Instantiate the VGG-19 skeleton with target layers and source-specific input normalization buffers. Register the right scale buffer.
     vgg = NormalizedVGG19(cfg.feature_layers, source=cfg.vgg_source)
 
@@ -531,3 +493,4 @@ def build_vgg(cfg, normalization_images=None, device="cpu"):
     vgg.eval()
     # Move all parameters and registered buffers to the target device and return.
     return vgg.to(device)
+    
