@@ -1,0 +1,8 @@
+=== ICF on MIT1003 (10-Fold Held-Out Evaluation, Fold-Specific CenterBias) ===
+Images evaluated : 1003 (104171 fixations)
+IG   (bits/fix)  : 0.4418  (Gold IG: 1.2358)
+IGE  (%)         : 35.75%
+LL   (bits/fix)  : 1.3180  (Centerbias: 0.8761)
+AUC  (%)         : 84.37%  (Centerbias: 79.65%)
+sAUC (%)         : 69.91%
+NSS              : 1.7285  (Centerbias: 1.2252)
