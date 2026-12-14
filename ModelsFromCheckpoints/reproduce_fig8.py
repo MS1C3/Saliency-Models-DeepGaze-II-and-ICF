@@ -161,7 +161,7 @@ def plot_figure_8_from_json(
 
     # Set axis bounds (auto-expands cleanly if data exceeds default range)
     xmin = min(-1.0, float(np.floor(x.min() * 2) / 2))
-    xmax = max(3.5, float(np.ceil(x.max() * 2) / 2))
+    xmax = max(2.8, float(np.ceil(x.max() * 2) / 2))
     ymin = min(-0.75, float(np.floor(y.min() * 2) / 2))
     ymax = max(3.35, float(np.ceil(y.max() * 2) / 2))
 
