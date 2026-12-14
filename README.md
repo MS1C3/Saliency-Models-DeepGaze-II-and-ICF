@@ -1,7 +1,7 @@
 # Saliency-Models-DeepGaze-II-and-ICF
 Reproduction of Kümmerer’s 2017 paper (*"Understanding Low- and High-Level Contributions to Fixation Prediction"*).
 
-Below found the step by step instructions on how to use. ERroR? GOod Luck!
+Below are the step-by-step instructions on how to use. ERroR? GOod Luck!
 
 ---
 
@@ -49,65 +49,85 @@ Saliency-Models-DeepGaze-II-and-ICF/
         └── centerbias.npy
 ```
 
-1.2.2. **Convert Checkpoints to PyTorch (`.pt`):** Run the conversion utilities in your terminal from the project **root** directory to export standalone PyTorch weight files (`deepgaze2_official.pt` and `icf_official.pt`):
+1.2.2. **Convert Checkpoints to PyTorch (`.pt`):** Run the conversion utilities in your terminal from the project **root** directory to export standalone PyTorch weight files (`deepgaze2_official.pt` and `icf_official.pt`).
 
+Convert DeepGaze II
 ```bash
-# Convert DeepGaze II
-python -c "import sys; sys.path.append('ModelsFromCheckpoints/DeepGazeII'); from official import convert_dg2_tf_checkpoint; convert_dg2_tf_checkpoint('ModelsFromCheckpoints/checkpoints/DeepGazeII/DeepGazeII.ckpt', 'ModelsFromCheckpoints/checkpoints/DeepGazeII/deepgaze2_official.pt')"
+python -c "import sys; sys.path.append('ModelsFromCheckpoints'); from official import convert_dg2_tf_checkpoint; convert_dg2_tf_checkpoint('ModelsFromCheckpoints/checkpoints/DeepGazeII/DeepGazeII.ckpt', 'ModelsFromCheckpoints/checkpoints/DeepGazeII/deepgaze2_official.pt')"
+```
 
-# Convert ICF
-python -c "import sys; sys.path.append('ModelsFromCheckpoints/DeepGazeII'); from official import convert_icf_tf_checkpoint; convert_icf_tf_checkpoint('ModelsFromCheckpoints/checkpoints/ICF/ICF.ckpt', 'ModelsFromCheckpoints/checkpoints/ICF/icf_official.pt')"
+Convert ICF
+```bash
+python -c "import sys; sys.path.append('ModelsFromCheckpoints'); from official import convert_icf_tf_checkpoint; convert_icf_tf_checkpoint('ModelsFromCheckpoints/checkpoints/ICF/ICF.ckpt', 'ModelsFromCheckpoints/checkpoints/ICF/icf_official.pt')"
 ```
 
 ## 1.3. Dataset Preparation (MIT1003)
-Download and preprocess the MIT1003 stimuli and fixation maps by running in the terminal:
+Option 1 (faster): Download the [`datasets` folder from Google Drive](https://drive.google.com/drive/folders/1bM7v7aLv0S_uxfdw7bfY04kwHY0YJHD-?dmr=1&ec=wgc-drive-hero-goto) and place it with the following structure:
+
+```text
+Saliency-Models-DeepGaze-II-and-ICF/
+└── datasets/
+    └── MIT1003/
+        ├── stimuli/
+        │   ├── *.jpeg (all MIT1003 images here)
+        ├── fixations.hdf5
+        └── stimuli.hdf5
+```
+
+Option 2 (slower): Download and preprocess the MIT1003 stimuli and fixation maps. Run in the terminal:
 
 ```bash
-python ModelsFromCheckpoints/DeepGazeII/utilities/prepare_mit1003.py
+python prepare_mit1003.py
 ```
 
 Prerequisite: Requires a working Octave installation (used by pysaliency to extract .mat fixation files).
 
-Cross-Validation Folds: The evaluation pipeline uses a deterministic 10-fold cross-validation split with `seed=42`. You do **not** need to run `ModelsFromCheckpoints/DeepGazeII/utilities/folds_helpers/verify_mit1003_folds.py` manually unless you want to inspect or re-verify the split.
+Cross-Validation Folds: The evaluation pipeline uses a deterministic 10-fold cross-validation split with `seed=42`. You do **not** need to run `ModelsFromCheckpoints/utilities/folds_helpers/compute_head_scores.py` and `ModelsFromCheckpoints/utilities/folds_helpers/verify_mit1003_folds.py` manually unless you want to inspect or re-verify the split.
 
 ## 1.4. Model Evaluation
 Evaluate saliency metrics (IG, LL, AUC, sAUC, NSS, and IGE%) across all 1,003 MIT1003 images.
 
-Run in the terminal from the project **root** directory:
+If an NVIDIA GPU is available, install the appropriate version of torchvision for faster computation:
+```bash
+pip uninstall -y torch torchvision
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+```
+
+Run in the terminal from the project **root** directory to evaluate the models:
 
 ```bash
 # Evaluate DeepGaze II only
-python ModelsFromCheckpoints/DeepGazeII/eval_mit1003.py --model dg2
+python ModelsFromCheckpoints/eval_mit1003.py --model deepgaze2
 
 # Evaluate ICF only
-python ModelsFromCheckpoints/DeepGazeII/eval_mit1003.py --model icf
+python ModelsFromCheckpoints/eval_mit1003.py --model icf
 
 # Evaluate both models
-python ModelsFromCheckpoints/DeepGazeII/eval_mit1003.py --model both
+python ModelsFromCheckpoints/eval_mit1003.py --model both
 ```
 
 ## 1.5. Results & Metrics
-All computed summary and per-image evaluation metrics are saved inside the `results/` folder:
+All computed summary and per-image evaluation metrics are saved inside the `ModelsFromCheckpoints/results/` folder:
 
 **DeepGaze II** evaluation metrics and summary:
-- `results/mit1003_dg2_eval.json`
-- `results/mit1003_dg2_summary.txt`
+- `ModelsFromCheckpoints/results/mit1003_dg2_eval.json`
+- `ModelsFromCheckpoints/results/mit1003_dg2_summary.txt`
 
 **ICF** evaluation metrics and summary:
-- `results/mit1003_icf_eval.json`
-- `results/mit1003_icf_summary.txt`
+- `ModelsFromCheckpoints/results/mit1003_icf_eval.json`
+- `ModelsFromCheckpoints/results/mit1003_icf_summary.txt`
 
 ## 1.6. Reproducing Figure 8
-1.6.1. **Generate figure 8:** Once both JSON evaluation files exist in `results/`, generate the per-image **Information Gain (IG)** comparison plot (Figure 8). Run in the terminal:
+1.6.1. **Generate Figure 8:** Once both JSON evaluation files exist in `ModelsFromCheckpoints/results/`, generate the per-image **Information Gain (IG)** comparison plot (Figure 8). Run in the terminal:
 
 ```bash
-python reproduce_fig8.py
+python ModelsFromCheckpoints/reproduce_fig8.py
 ```
 
-Reads per-image IG values from `results/mit1003_dg2_eval.json` and `results/mit1003_icf_eval.json`.
+Reads per-image IG values from `ModelsFromCheckpoints/results/mit1003_dg2_eval.json` and `ModelsFromCheckpoints/results/mit1003_icf_eval.json`.
 Dynamically counts the number of images where DeepGaze II > ICF vs. ICF > DeepGaze II and computes dataset means.
 
-1.6.2. **Saved figure location:** `results/figure_8_recreation.png`.
+1.6.2. **Saved figure location:** `ModelsFromCheckpoints/results/figure_8_recreation.png`.
 
 ---
 
