@@ -118,6 +118,8 @@ All computed summary and per-image evaluation metrics are saved inside the `Mode
 - `ModelsFromCheckpoints/results/mit1003_icf_summary.txt`
 
 ## 1.6. Reproducing Figure 8
+![Figure 8: Performances of DeepGaze II and ICF on MIT1003](ModelsFromCheckpoints/results/figure_8_recreation.png)
+
 1.6.1. **Generate Figure 8:** Once both JSON evaluation files exist in `ModelsFromCheckpoints/results/`, generate the per-image **Information Gain (IG)** comparison plot (Figure 8). Run in the terminal:
 
 ```bash
