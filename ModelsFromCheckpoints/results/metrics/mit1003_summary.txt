@@ -1,8 +1,0 @@
-=== DeepGaze II on MIT1003 (10-Fold Held-Out Evaluation, Fold-Specific CenterBias) ===
-Images evaluated : 1003 (104171 fixations)
-IG   (bits/fix)  : 0.9621  (Gold IG: 1.2358)
-IGE  (%)         : 77.85%
-LL   (bits/fix)  : 1.8382  (Centerbias: 0.8761)
-AUC  (%)         : 88.30%  (Centerbias: 79.65%)
-sAUC (%)         : 77.65%
-NSS              : 2.4540  (Centerbias: 1.2252)

@@ -3,7 +3,7 @@ from pathlib import Path
 from PIL import Image
 
 # Script is inside `checkers/`, and `datasets/` is one level up at the project root
-project_root = Path(__file__).resolve().parent.parent
+project_root = Path(__file__).resolve().parent.parent.parent
 stimuli_dir = project_root / "datasets/MIT1003/stimuli"
 exts = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 

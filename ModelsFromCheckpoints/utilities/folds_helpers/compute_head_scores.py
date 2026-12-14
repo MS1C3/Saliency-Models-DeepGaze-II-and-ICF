@@ -17,9 +17,9 @@ Prerequisites:
     - Cached MIT1003 HDF5 dataset under datasets/MIT1003/ (run prepare_mit1003.py first).
 
 Usage:
-    python utilities/folds_helpers/compute_head_scores.py                       # Computes both models
-    python utilities/folds_helpers/compute_head_scores.py --model deepgaze2     # DeepGaze II only
-    python utilities/folds_helpers/compute_head_scores.py --model icf           # ICF only
+    python ModelsFromCheckpoints/utilities/folds_helpers/compute_head_scores.py                       # Computes both models
+    python ModelsFromCheckpoints/utilities/folds_helpers/compute_head_scores.py --model deepgaze2     # DeepGaze II only
+    python ModelsFromCheckpoints/utilities/folds_helpers/compute_head_scores.py --model icf           # ICF only
 """
 
 import argparse
@@ -37,25 +37,12 @@ import torch
 from tqdm import tqdm
 import pysaliency
 
+SCRIPT_PATH = Path(__file__).resolve()
+MODELS_DIR = SCRIPT_PATH.parents[2]  # Saliency-Models-DeepGaze-II-and-ICF/ModelsFromCheckpoints
+REPO_ROOT = SCRIPT_PATH.parents[3]   # Saliency-Models-DeepGaze-II-and-ICF
 
-def resolve_project_root(start_path: Path) -> Path:
-    """Walk upward from start_path to locate the repository root containing checkpoints/.
-
-    Args:
-        start_path: Resolved filesystem path to this script (Path(__file__).resolve()).
-
-    Returns:
-        Path to the repository root directory, or start_path.parents[2] as fallback.
-    """
-    for parent in [start_path.parent, *start_path.parents]:
-        if (parent / "checkpoints").is_dir():
-            return parent
-    return start_path.parents[2]
-
-
-PROJECT_ROOT = resolve_project_root(Path(__file__).resolve())
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+if str(MODELS_DIR) not in sys.path:
+    sys.path.insert(0, str(MODELS_DIR))
 
 from official import OfficialDeepGazeII, OfficialICF, centerbias_for_image
 
@@ -65,16 +52,16 @@ MODEL_CONFIGS: dict[str, dict] = {
     "deepgaze2": {
         "display_name": "DeepGaze II",
         "loader": lambda p: OfficialDeepGazeII.load(str(p)),
-        "ckpt_path": PROJECT_ROOT / "checkpoints/DeepGazeII/deepgaze2_official.pt",
-        "cb_path": PROJECT_ROOT / "checkpoints/centerbias.npy",
-        "out_path": PROJECT_ROOT / "checkpoints/DeepGazeII/mit1003_dg2_head_scores.npy",
+        "ckpt_path": MODELS_DIR / "checkpoints/DeepGazeII/deepgaze2_official.pt",
+        "cb_path": MODELS_DIR / "checkpoints/centerbias.npy",
+        "out_path": MODELS_DIR / "checkpoints/DeepGazeII/mit1003_dg2_head_scores.npy",
     },
     "icf": {
         "display_name": "ICF",
         "loader": lambda p: OfficialICF.load(str(p)),
-        "ckpt_path": PROJECT_ROOT / "checkpoints/ICF/icf_official.pt",
-        "cb_path": PROJECT_ROOT / "checkpoints/centerbias.npy",
-        "out_path": PROJECT_ROOT / "checkpoints/ICF/mit1003_icf_head_scores.npy",
+        "ckpt_path": MODELS_DIR / "checkpoints/ICF/icf_official.pt",
+        "cb_path": MODELS_DIR / "checkpoints/centerbias.npy",
+        "out_path": MODELS_DIR / "checkpoints/ICF/mit1003_icf_head_scores.npy",
     },
 }
 
@@ -169,7 +156,7 @@ def main() -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Using device: {device}")
 
-    dataset_dir = PROJECT_ROOT / "datasets"
+    dataset_dir = REPO_ROOT / "datasets"
     stimuli, fixations = pysaliency.get_mit1003(location=str(dataset_dir))
 
     for key in targets:

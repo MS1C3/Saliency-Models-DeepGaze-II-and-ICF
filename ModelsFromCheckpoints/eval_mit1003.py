@@ -13,7 +13,7 @@ Protocol (Kümmerer et al., 2017, Sec. 3.1 & 3.5):
 5. Saves aggregate metrics, per-image scores, and a readable summary report to results/metrics/.
 
 Prerequisites:
-- Converted PyTorch weights at checkpoints/DeepGazeII/deepgaze2_official.pt and/or checkpoints/ICF/icf_official.pt.
+- Converted PyTorch weights at ModelsFromCheckpoints/checkpoints/DeepGazeII/deepgaze2_official.pt and/or ModelsFromCheckpoints/checkpoints/ICF/icf_official.pt.
 - Cached MIT1003 HDF5 dataset under datasets/MIT1003/.
 
 Usage:
@@ -22,6 +22,7 @@ Usage:
     python eval_mit1003.py --model icf           # Evaluates ICF only
 """
 
+from pathlib import Path
 import argparse
 import json
 import os
@@ -42,18 +43,22 @@ from metrics import image_metrics, MetricAccumulator
 from gold import gold_loglik_per_fixation, LOG2
 from centerbias import fit_center_bias, CenterBias
 
+# Resolve paths relative to script and repository root.
+SCRIPT_DIR = Path(__file__).resolve().parent          # root/ModelsFromCheckpoints
+PROJECT_ROOT = SCRIPT_DIR.parent                      # root (Saliency-Models-DeepGaze-II-and-ICF)
+
 MODEL_CONFIGS: dict[str, dict] = {
     "deepgaze2": {
         "display_name": "DeepGaze II",
         "loader": OfficialDeepGazeII.load,
-        "ckpt_path": "checkpoints/DeepGazeII/deepgaze2_official.pt",
+        "ckpt_path": str(SCRIPT_DIR / "checkpoints" / "DeepGazeII" / "deepgaze2_official.pt"),
         "eval_json": "mit1003_dg2_eval.json",
         "summary_txt": "mit1003_dg2_summary.txt",
     },
     "icf": {
         "display_name": "ICF",
         "loader": OfficialICF.load,
-        "ckpt_path": "checkpoints/ICF/icf_official.pt",
+        "ckpt_path": str(SCRIPT_DIR / "checkpoints" / "ICF" / "icf_official.pt"),
         "eval_json": "mit1003_icf_eval.json",
         "summary_txt": "mit1003_icf_summary.txt",
     },
@@ -341,6 +346,7 @@ def evaluate_model(
     summary["model"] = display_name
     summary["split_seed"] = split_seed
 
+    os.makedirs(results_dir, exist_ok=True)
     out_path = os.path.join(results_dir, eval_json_name)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump({"summary": summary, "per_image": acc.per_image}, f, indent=2)
@@ -386,9 +392,9 @@ def main() -> None:
     args = parse_args()
     targets = ["deepgaze2", "icf"] if args.model == "both" else [args.model]
 
-    dataset_dir = "datasets"
-    metrics_dir = "checkpoints/metrics"
-    results_dir = "results"
+    dataset_dir = str(PROJECT_ROOT / "datasets")
+    metrics_dir = str(SCRIPT_DIR / "checkpoints" / "metrics")
+    results_dir = str(SCRIPT_DIR / "results")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Using device: {device}")
@@ -435,166 +441,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-    
-# def main() -> None:
-#     """Run the full 10-fold leak-free MIT1003 evaluation and save JSON + text reports.
-
-#     Workflow:
-#         1. Loads OfficialDeepGazeII and the cached MIT1003 dataset + verified 10-fold split.
-#         2. Fits (or loads cached) 10 leak-free CenterBias KDE models, each trained strictly on the 9 in-sample folds for readout head k.
-#         3. Evaluates each native-resolution stimulus using ONLY its held-out readout head k,
-#            accumulating IG, LL, AUC, sAUC, and NSS across all 1,003 images.
-#         4. Loads (or computes and caches) the inter-observer gold-standard IG to obtain IGE (%).
-#         5. Writes detailed per-image JSON results and a formatted text summary to results/metrics/.
-#     """
-
-#     ckpt_path = "checkpoints/DeepGazeII/deepgaze2_official.pt"
-#     dataset_dir = "datasets"
-#     metrics_dir = "results/metrics"
-
-#     device = "cuda" if torch.cuda.is_available() else "cpu"
-#     print(f"Using device: {device}")
-
-#     # 1. Load official DeepGaze II model and MIT1003 stimuli + fixations.
-#     model = OfficialDeepGazeII.load(ckpt_path).to(device)
-#     model.eval()
-#     stimuli, fixations = pysaliency.get_mit1003(location=dataset_dir)
-
-#     n_stimuli = len(stimuli)
-#     # Retrieve the verified 10-fold partition (`chunks`) and reverse map (`head_for_image`).
-#     chunks, head_for_image = get_mit1003_splits(n_stimuli)
-#     adapter = PysaliencyDatasetAdapter(stimuli, fixations)
-
-#     # 2. Fit (or load cached) 10 leak-free CenterBias KDEs (one per fold, trained ONLY on the other 9 folds).
-#     os.makedirs(metrics_dir, exist_ok=True)
-#     cb_cache_path = os.path.join(metrics_dir, "mit1003_fold_cb_params.json")
-#     all_indices = np.arange(n_stimuli)
-
-#     if os.path.exists(cb_cache_path):
-#         with open(cb_cache_path, "r", encoding="utf-8") as f:
-#             cb_params = json.load(f)
-#         fold_cb_models = []
-#         for k in range(10):
-#             train_indices = np.setdiff1d(all_indices, chunks[k])
-#             u_tr, v_tr, _ = adapter.normalized_fixations(train_indices)
-#             fold_cb_models.append(
-#                 CenterBias(u_tr, v_tr, cb_params[k]["bandwidth"], cb_params[k]["eps"], device=device)
-#             )
-#         print("Loaded cached fold-specific CenterBias parameters.")
-#     else:
-#         print("Fitting fold-specific CenterBias KDEs (Sec. 3.1, Eq. 2)...")
-#         bandwidths = np.linspace(0.01, 0.12, 12)
-#         epsilons = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2]
-#         fold_cb_models = []
-#         for k in tqdm(range(10), desc="Fitting fold CenterBias KDEs"):
-#             # Exclude fold k so no held-out fixations leak into head k's center-bias prior.
-#             train_indices = np.setdiff1d(all_indices, chunks[k])
-#             cb_k = fit_center_bias(
-#                 adapter,
-#                 train_indices,
-#                 bandwidths=bandwidths,
-#                 epsilons=epsilons,
-#                 device=device,
-#                 verbose=(k == 0),  # Print CV hyperparameter selection details on the first fold.
-#             )
-#             fold_cb_models.append(cb_k)
-
-#         with open(cb_cache_path, "w", encoding="utf-8") as f:
-#             json.dump([cb.state() for cb in fold_cb_models], f, indent=2)
-
-#     # Precompute image shapes and fixation arrays for fast sAUC negative sampling.
-#     shapes = adapter.full_shapes
-#     fix_n = adapter.fix_n
-#     fix_x = adapter.fix_x
-#     fix_y = adapter.fix_y
-
-#     acc = MetricAccumulator()
-
-#     # 3. Evaluate each image i using ONLY its held-out readout head k = head_for_image[i].
-#     with torch.no_grad():
-#         for i, stim in enumerate(tqdm(stimuli, desc="Evaluating MIT1003")):
-#             img = stim.stimulus_data
-#             # Convert grayscale stimuli to 3-channel RGB so VGG-19 input shape matches.
-#             if img.ndim == 2:
-#                 img = np.repeat(img[:, :, None], 3, axis=2)
-
-#             H, W = img.shape[:2]
-#             k = head_for_image[i]
-
-#             # Evaluate fold k's leak-free center-bias log-density at image i's exact resolution.
-#             log_cb_t = fold_cb_models[k].log_density((H, W))  # (H, W) float32 tensor on device.
-#             log_cb = log_cb_t.cpu().numpy().astype(np.float64)
-
-#             # Prepare input tensors: (1, 3, H, W) RGB image and (1, 1, H, W) log center-bias.
-#             img_t = torch.from_numpy(img.astype(np.float32)).permute(2, 0, 1)[None].to(device)
-#             cb_t = log_cb_t[None, None]
-
-#             # Run forward pass across all 10 readout heads, then keep ONLY held-out head k.
-#             _, member_maps = model(img_t, cb_t, return_members=True)  # (10, 1, H, W)
-#             logp = member_maps[k, 0].cpu().numpy().astype(np.float64)
-
-#             # Positive samples: human fixations recorded on image i.
-#             pos_mask = fix_n == i
-#             x = fix_x[pos_mask]
-#             y = fix_y[pos_mask]
-
-#             # Negative samples for sAUC: fixations from all OTHER images rescaled to (H, W).
-#             neg_mask = ~pos_mask
-#             other_n = fix_n[neg_mask]
-#             neg_x = (fix_x[neg_mask] * (W / shapes[other_n, 1])).astype(int)
-#             neg_y = (fix_y[neg_mask] * (H / shapes[other_n, 0])).astype(int)
-
-#             # Compute IG, LL, AUC, sAUC, NSS (plus center-bias baselines) for image i.
-#             m = image_metrics(logp, log_cb, x, y, neg_x, neg_y)
-#             acc.add(i, m)
-
-#     # 4. Compute inter-observer gold-standard IG (or load cached value if already computed).
-#     os.makedirs(metrics_dir, exist_ok=True)
-#     gold_cache_path = os.path.join(metrics_dir, "mit1003_gold_foldcb.json")
-
-#     if os.path.exists(gold_cache_path):
-#         with open(gold_cache_path, "r", encoding="utf-8") as f:
-#             gold_data = json.load(f)
-#         gold_ig = float(gold_data["gold_ig"])
-#         print(f"Loaded cached gold-standard IG: {gold_ig:.4f} bits/fix")
-#     else:
-#         gold_ig = compute_mit1003_gold_ig(
-#             stimuli, fixations, fold_cb_models, head_for_image, device=device
-#         )
-#         with open(gold_cache_path, "w", encoding="utf-8") as f:
-#             json.dump({"gold_ig": gold_ig}, f, indent=2)
-
-#     # 5. Aggregate metrics, save JSON + readable text report, and print summary.
-#     summary = acc.summary(gold_ig=gold_ig)
-#     summary["gold_ig"] = gold_ig
-
-#     out_path = os.path.join(metrics_dir, "mit1003_eval.json")
-#     with open(out_path, "w", encoding="utf-8") as f:
-#         json.dump(
-#             {"summary": summary, "per_image": acc.per_image},
-#             f,
-#             indent=2,   
-#         )
-
-#     report = "\n".join([
-#         "=== DeepGaze II on MIT1003 (10-Fold Held-Out Evaluation, Fold-Specific CenterBias) ===",
-#         f"Images evaluated : {summary['n_images']} ({summary['n_fixations']} fixations)",
-#         f"IG   (bits/fix)  : {summary['IG']:.4f}  (Gold IG: {gold_ig:.4f})",
-#         f"IGE  (%)         : {summary['IGE_percent']:.2f}%",
-#         f"LL   (bits/fix)  : {summary['LL']:.4f}  (Centerbias: {summary['LL_cb']:.4f})",
-#         f"AUC  (%)         : {summary['AUC']:.2f}%  (Centerbias: {summary['AUC_cb']:.2f}%)",
-#         f"sAUC (%)         : {summary['sAUC']:.2f}%",
-#         f"NSS              : {summary['NSS']:.4f}  (Centerbias: {summary['NSS_cb']:.4f})",
-#     ])
-
-#     summary_txt_path = os.path.join(metrics_dir, "mit1003_summary.txt")
-#     with open(summary_txt_path, "w", encoding="utf-8") as f:
-#         f.write(report + "\n")
-
-#     print("\n" + report)
-#     print(f"\nSaved JSON metrics to {out_path}")
-#     print(f"Saved text summary to {summary_txt_path}")
-
-
-# if __name__ == "__main__":
-#     main()
