@@ -74,7 +74,7 @@ def main(max_seed: int = 100) -> None:
 
     # Resolve repository root (project_root/checkers/folds_checkers/ -> parents[2])
     project_root = Path(__file__).resolve().parents[2]
-    scores_path = project_root / "checkpoints/MIT1003/mit1003_head_scores.npy"
+    scores_path = project_root / "checkpoints/DeepGazeII/mit1003_head_scores.npy"
 
     # Load precomputed (10, 1003) per-head mean log-density matrix.
     S = np.load(scores_path)
