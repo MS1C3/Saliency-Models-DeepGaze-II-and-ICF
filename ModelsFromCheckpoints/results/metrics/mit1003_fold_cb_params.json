@@ -1,0 +1,52 @@
+[
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 93644
+  },
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 93306
+  },
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 93874
+  },
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 93652
+  },
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 93728
+  },
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 93990
+  },
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 93786
+  },
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 93806
+  },
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 93508
+  },
+  {
+    "bandwidth": 0.03,
+    "eps": 1e-06,
+    "n_fixations": 94245
+  }
+]

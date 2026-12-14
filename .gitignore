@@ -221,3 +221,21 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project-specific: Datasets, model checkpoints, and cached binary matrices
+datasets/
+**/datasets/
+*.hdf5
+*.h5
+*.ckpt*
+*.pt
+*.pth
+*.npy
+*.npz
+
+# Ignore heavy checkpoint subdirectories anywhere in the repo while keeping metrics tracked
+**/checkpoints/DeepGazeII/
+**/checkpoints/ICF/
+**/checkpoints/MIT1003/
+!**/checkpoints/metrics/*.json
+!**/checkpoints/metrics/*.txt
