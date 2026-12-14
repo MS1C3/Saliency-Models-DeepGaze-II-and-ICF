@@ -9,10 +9,10 @@ Supports inspecting either model individually or both sequentially via CLI argum
 and automatically resolves PROJECT_ROOT regardless of where the script is placed within the repository.
 
 Usage:
-    python utilities/inspect_ckpt.py                              # Inspects both ICF and DeepGaze II
-    python utilities/inspect_ckpt.py --model icf                  # ICF only
-    python utilities/inspect_ckpt.py --model deepgaze2            # DeepGaze II only
-    python utilities/inspect_ckpt.py --model both --show-scalars  # Inspects both and prints scalar values
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py                              # Inspects both ICF and DeepGaze II
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model icf                  # ICF only
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model deepgaze2            # DeepGaze II only
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model both --show-scalars  # Inspects both and prints scalar values
 """
 
 import argparse

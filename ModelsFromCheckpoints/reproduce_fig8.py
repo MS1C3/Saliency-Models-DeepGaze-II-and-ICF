@@ -27,6 +27,9 @@ import numpy as np
 from matplotlib.backend_bases import ResizeEvent
 from matplotlib.lines import Line2D
 
+# Resolve ModelsFromCheckpoints/results/ relative to this script
+SCRIPT_DIR = Path(__file__).resolve().parent
+RESULTS_DIR = SCRIPT_DIR / "results"
 
 def load_paired_ig_scores(
     dg2_json_path: str | Path,
@@ -98,11 +101,10 @@ def load_paired_ig_scores(
 
     return icf_scores, dg2_scores, sorted_ids
 
-
 def plot_figure_8_from_json(
-    dg2_json_path: str | Path = "results/mit1003_dg2_eval.json",
-    icf_json_path: str | Path = "results/mit1003_icf_eval.json",
-    output_path: str | Path = "figure_8_recreation.png",
+    dg2_json_path: str | Path = RESULTS_DIR / "mit1003_dg2_eval.json",
+    icf_json_path: str | Path = RESULTS_DIR / "mit1003_icf_eval.json",
+    output_path: str | Path = RESULTS_DIR / "figure_8_recreation.png",
     show: bool = True,
 ) -> dict[str, float | int]:
     """Generate and save Figure 8 directly from per-image JSON evaluation results.
@@ -160,10 +162,10 @@ def plot_figure_8_from_json(
     ax.grid(True, linestyle="-", alpha=0.6, color="#e5e5e5", zorder=0)
 
     # Set axis bounds (auto-expands cleanly if data exceeds default range)
-    xmin = min(-1.0, float(np.floor(x.min() * 2) / 2))
-    xmax = max(2.8, float(np.ceil(x.max() * 2) / 2))
-    ymin = min(-0.75, float(np.floor(y.min() * 2) / 2))
-    ymax = max(3.35, float(np.ceil(y.max() * 2) / 2))
+    xmin = min(-1.5, float(np.floor(x.min() * 2) / 2))
+    xmax = max(3.0, float(np.ceil(x.max() * 2) / 2))
+    ymin = min(-1.5, float(np.floor(y.min() * 2) / 2))
+    ymax = max(4.0, float(np.ceil(y.max() * 2) / 2))
 
     # Plot dashed y = x reference line representing equal performance.
     diag_min = max(xmin, ymin)
@@ -392,11 +394,10 @@ def plot_figure_8_from_json(
         "mean_dg2": mean_dg2,
     }
 
-
 if __name__ == "__main__":
     summary = plot_figure_8_from_json(
-        dg2_json_path="results/mit1003_dg2_eval.json",
-        icf_json_path="results/mit1003_icf_eval.json",
-        output_path="results/figure_8_recreation.png",
+        dg2_json_path=RESULTS_DIR / "mit1003_dg2_eval.json",
+        icf_json_path=RESULTS_DIR / "mit1003_icf_eval.json",
+        output_path=RESULTS_DIR / "figure_8_recreation.png",
     )
     print("Comparison summary:", summary)

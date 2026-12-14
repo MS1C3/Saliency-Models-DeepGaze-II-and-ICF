@@ -11,7 +11,7 @@ Prerequisites:
     - Required MATLAB statistical shims (`nanmedian`, `nanmean`, `nansum`, `nanvar`, `nanstd`) visible to Octave if running under GNU Octave.
 
 Usage:
-    python utilities/folds_helpers/prepare_mit1003.py
+    python prepare_mit1003.py
 """
 
 from pathlib import Path
@@ -23,8 +23,8 @@ if not hasattr(np, "string_"):
 
 import pysaliency
 
-# Resolve repository root (`project_root/utilities/folds_helpers/` -> `parents[2]`)
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+# Resolve repository root (`project_root/` -> `parents[0]`).
+PROJECT_ROOT = Path(__file__).resolve().parents[0]
 
 def main() -> None:
     """Download, extract, and cache the MIT1003 stimuli and fixations under datasets/MIT1003/."""
