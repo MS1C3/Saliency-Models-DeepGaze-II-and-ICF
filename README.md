@@ -13,6 +13,8 @@ Create a Python virtual environment, activate it, and install all dependencies f
 ```bash
 # Create virtual environment
 python -m venv .venv
+# or
+py -m venv .venv
 
 # Activate env: Windows
 .venv\Scripts\activate
