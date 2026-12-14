@@ -1,16 +1,113 @@
 # Saliency-Models-DeepGaze-II-and-ICF
-Reproduction of Kümmerer’s 2017 paper. 
+Reproduction of Kümmerer’s 2017 paper (*"Understanding Low- and High-Level Contributions to Fixation Prediction"*).
 
-# 1. 'ModelFromCheckpoints' Folder
-## 1.1 DeepGaze II
-### How to Use
-- Retrieve MIT1003 dataset: `ModelsFromCheckpoints/DeepGazeII/utilities/prepare_mit1003.py`. Requires Octave installation. Fix any errors with LLMs. I don't even care.
-- Compute the test folds: `ModelsFromCheckpoints/DeepGazeII/utilities/folds_helpers/verify_mit1003_folds.py`. Fix any errors with LLMs. I really don't care.
-- Evaluate the metrics: `ModelsFromCheckpoints/DeepGazeII/eval_mit1003.py`. Fix any errors with LLMs. I honestly don't care.
+Below found the step by step instructions on how to use. ERroR? GOod Luck!
 
-## 1.2 ICF
-### How to Use
-N.A.
+---
 
-# 2. 'ModelFromScratch' Folder
+# 1. `ModelsFromCheckpoints` Folder
+
+## 1.1. Environment Setup
+Create a Python virtual environment, activate it, and install all dependencies from `requirements.txt`. Run in the terminal:
+
+```bash
+# Create virtual environment
+python -m venv .venv
+
+# Activate env: Windows
+.venv\Scripts\activate
+
+# Activate env: Linux / macOS
+source .venv/bin/activate
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+## 1.2. Pretrained Checkpoints & Conversion (.ckpt → .pt)
+The official pretrained DeepGaze II and ICF weights were originally released as TensorFlow checkpoints (`.ckpt`) and must be converted into standalone PyTorch checkpoints (`.pt`) before running evaluation:
+
+1.2.1. **Download the Checkpoints:** Download the [`checkpoints` folder from Google Drive](https://drive.google.com/drive/folders/1FFCcfwAOQGmIwhKUN6U24r3MS9egE-jj) and place with the following structure:
+
+```text
+Saliency-Models-DeepGaze-II-and-ICF/
+└── ModelsFromCheckpoints/
+    └── checkpoints/
+        ├── DeepGazeII/
+        │   ├── DeepGazeII.ckpt.data-00000-of-00001
+        │   ├── DeepGazeII.ckpt.index
+        │   └── DeepGazeII.ckpt.meta
+        ├── ICF/
+        │   ├── ICF.ckpt.data-00000-of-00001
+        │   ├── ICF.ckpt.index
+        │   └── ICF.ckpt.meta
+        ├── metrics/
+        │   ├── mit1003_fold_cb_params.json
+        │   └── mit1003_gold_foldcb.json
+        └── centerbias.npy
+```
+
+1.2.2. **Convert Checkpoints to PyTorch (`.pt`):** Run the conversion utilities in your terminal from the project **root** directory to export standalone PyTorch weight files (`deepgaze2_official.pt` and `icf_official.pt`):
+
+```bash
+# Convert DeepGaze II
+python -c "import sys; sys.path.append('ModelsFromCheckpoints/DeepGazeII'); from official import convert_dg2_tf_checkpoint; convert_dg2_tf_checkpoint('ModelsFromCheckpoints/checkpoints/DeepGazeII/DeepGazeII.ckpt', 'ModelsFromCheckpoints/checkpoints/DeepGazeII/deepgaze2_official.pt')"
+
+# Convert ICF
+python -c "import sys; sys.path.append('ModelsFromCheckpoints/DeepGazeII'); from official import convert_icf_tf_checkpoint; convert_icf_tf_checkpoint('ModelsFromCheckpoints/checkpoints/ICF/ICF.ckpt', 'ModelsFromCheckpoints/checkpoints/ICF/icf_official.pt')"
+```
+
+## 1.3. Dataset Preparation (MIT1003)
+Download and preprocess the MIT1003 stimuli and fixation maps by running in the terminal:
+
+```bash
+python ModelsFromCheckpoints/DeepGazeII/utilities/prepare_mit1003.py
+```
+
+Prerequisite: Requires a working Octave installation (used by pysaliency to extract .mat fixation files).
+
+Cross-Validation Folds: The evaluation pipeline uses a deterministic 10-fold cross-validation split with `seed=42`. You do **not** need to run `ModelsFromCheckpoints/DeepGazeII/utilities/folds_helpers/verify_mit1003_folds.py` manually unless you want to inspect or re-verify the split.
+
+## 1.4. Model Evaluation
+Evaluate saliency metrics (IG, LL, AUC, sAUC, NSS, and IGE%) across all 1,003 MIT1003 images.
+
+Run in the terminal from the project **root** directory:
+
+```bash
+# Evaluate DeepGaze II only
+python ModelsFromCheckpoints/DeepGazeII/eval_mit1003.py --model dg2
+
+# Evaluate ICF only
+python ModelsFromCheckpoints/DeepGazeII/eval_mit1003.py --model icf
+
+# Evaluate both models
+python ModelsFromCheckpoints/DeepGazeII/eval_mit1003.py --model both
+```
+
+## 1.5. Results & Metrics
+All computed summary and per-image evaluation metrics are saved inside the `results/` folder:
+
+**DeepGaze II** evaluation metrics and summary:
+- `results/mit1003_dg2_eval.json`
+- `results/mit1003_dg2_summary.txt`
+
+**ICF** evaluation metrics and summary:
+- `results/mit1003_icf_eval.json`
+- `results/mit1003_icf_summary.txt`
+
+## 1.6. Reproducing Figure 8
+1.6.1. **Generate figure 8:** Once both JSON evaluation files exist in `results/`, generate the per-image **Information Gain (IG)** comparison plot (Figure 8). Run in the terminal:
+
+```bash
+python reproduce_fig8.py
+```
+
+Reads per-image IG values from `results/mit1003_dg2_eval.json` and `results/mit1003_icf_eval.json`.
+Dynamically counts the number of images where DeepGaze II > ICF vs. ICF > DeepGaze II and computes dataset means.
+
+1.6.2. **Saved figure location:** `results/figure_8_recreation.png`.
+
+---
+
+# 2. `ModelsFromScratch` Folder
 N.A.
