@@ -11,18 +11,18 @@ Below found the step by step instructions on how to use. ERroR? GOod Luck!
 Create a Python virtual environment, activate it, and install all dependencies from `requirements.txt`. Run in the terminal:
 
 ```bash
-# Create virtual environment
+# 1. Create a virtual environment
 python -m venv .venv
 # or
 py -m venv .venv
 
-# Activate env: Windows
+# 2. Activate env
+# Windows
 .venv\Scripts\activate
-
-# Activate env: Linux / macOS
+# Linux / macOS
 source .venv/bin/activate
 
-# Install dependencies
+# 3. Install dependencies
 pip install -r requirements.txt
 ```
 
