@@ -142,6 +142,7 @@ A window containing a plot will show up, enabling zooming and moving the plot. H
 
 ## 1.7. Image Verification
 To see per image what humans, DeepGaze II and ICF actually looked at, please run the following command: <br> Run `python ModelsFromCheckpoints/visualize_mit1003.py` from the root, and it makes an `Image verification` folder with one picture per image (`ImageID_N.png`, same ID as Figure 8). Takes a while, 1003 images!
+It will also output the best 10 performing images for both DeepGaze II wins and ICF wins. 
 
 ## 1.8. TensorFlow vs PyTorch Check
 To check that our PyTorch ports give the same output as the authors' original TensorFlow checkpoints (needs `tensorflow` and `scikit-image`), run from the root:
