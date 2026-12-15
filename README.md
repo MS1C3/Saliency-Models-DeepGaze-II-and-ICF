@@ -140,6 +140,7 @@ A window contains a plot will show up, enabling zooming and moving the plot. Hov
 
 ## 1.7. Image Verification
 To see per image what humans, DeepGaze II and ICF actually looked at please do the following command: <br> Run `python ModelsFromCheckpoints/visualize_mit1003.py` from the root and it makes an `Image verification` folder with one picture per image (`ImageID_N.png`, same ID as Figure 8). Takes a while, 1003 images!
+The 10 biggest wins per model are already in the `Highest difference` folder (made with `--highest 10`), so you can look at them straight away.
 
 
 ---
