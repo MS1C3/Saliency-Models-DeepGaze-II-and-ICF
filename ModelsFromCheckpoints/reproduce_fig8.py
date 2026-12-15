@@ -3,7 +3,7 @@
 This module loads per-image evaluation results from results/mit1003_dg2_eval.json and results/mit1003_icf_eval.json,
 extracts the "IG" (Information Gain relative to center bias, in bits/fixation) metric for each matching image ID,
 dynamically counts which model outperforms the other (y > x vs. y < x),
-computes sample means across all images, and renders Figure 8.
+computes sample means across all images, and renders Figure 8 with interactive zoom, pan, and hover tooltips.
 
 Usage:
     Run directly from the command line using the default JSON file paths:
@@ -24,12 +24,28 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.backend_bases import ResizeEvent
+from matplotlib.backend_bases import MouseEvent, ResizeEvent
 from matplotlib.lines import Line2D
 
 # Resolve ModelsFromCheckpoints/results/ relative to this script
 SCRIPT_DIR = Path(__file__).resolve().parent
 RESULTS_DIR = SCRIPT_DIR / "results"
+
+TOLERANCE = 1e-2  # Tolerance for floating-point equality checks.
+
+# Plot color palette constants
+BLUE = "#3182bd"
+BLUE_BORDER = "#1f5a87"
+BLUE_TEXT = "#1b6ca8"
+BLUE_BG = "#eaf3fa"
+
+RED = "#e65555"
+RED_BORDER = "#a62b2b"
+RED_TEXT = "#c9302c"
+RED_BG = "#fceeee"
+
+YELLOW = "#f4c430"
+YELLOW_BORDER = "#997a00"
 
 def load_paired_ig_scores(
     dg2_json_path: str | Path,
@@ -111,7 +127,8 @@ def plot_figure_8_from_json(
 
     Extracts per-image Information Gain (IG) values for both models,
     counts how many images fall above (DeepGaze II > ICF) vs. below (ICF > DeepGaze II) the identity line (y = x),
-    computes the dataset mean of each model, and saves a responsive 300 DPI scatter plot.
+    computes the dataset mean of each model, and saves a responsive 300 DPI scatter plot
+    with interactive scroll-wheel zoom, click-drag pan, and point hover tooltips.
 
     Args:
         dg2_json_path: Path to DeepGaze II evaluation JSON.
@@ -124,23 +141,25 @@ def plot_figure_8_from_json(
         n_total, n_dg2_better, n_icf_better, n_ties,
         mean_icf, and mean_dg2.
     """
-    # Load paired per-image IG values (x = ICF, y = DeepGaze II).
-    x, y, _ = load_paired_ig_scores(
+    # Load paired per-image IG values (x = ICF, y = DeepGaze II) and image indices.
+    x, y, image_ids = load_paired_ig_scores(
         dg2_json_path=dg2_json_path,
         icf_json_path=icf_json_path,
         metric="IG",
     )
+    ids_arr = np.asarray(image_ids)
 
     # Compute Comparison Statistics Directly from Per-Image IG.
     n_total = int(x.size)
 
     # Partition points above (DeepGaze II better) vs. below (ICF better) y = x.
-    dg2_better_mask = y > x
-    icf_better_mask = x > y
-    ties_mask = np.isclose(x, y)
+    ties_mask = np.isclose(x, y, rtol=0.0, atol=TOLERANCE)
+    dg2_better_mask = (y > x) & ~ties_mask
+    icf_better_mask = (x > y) & ~ties_mask
 
-    x_above, y_above = x[dg2_better_mask], y[dg2_better_mask]
-    x_below, y_below = x[icf_better_mask], y[icf_better_mask]
+    x_above, y_above, ids_above = x[dg2_better_mask], y[dg2_better_mask], ids_arr[dg2_better_mask]
+    x_below, y_below, ids_below = x[icf_better_mask], y[icf_better_mask], ids_arr[icf_better_mask]
+    x_ties, y_ties, ids_ties = x[ties_mask], y[ties_mask], ids_arr[ties_mask]
 
     n_dg2_better = int(np.sum(dg2_better_mask))
     n_icf_better = int(np.sum(icf_better_mask))
@@ -158,7 +177,8 @@ def plot_figure_8_from_json(
     base_h = 6.0
     dot_size = 40
 
-    fig, ax = plt.subplots(figsize=(base_w, base_h), dpi=150, constrained_layout=True)
+    # Use standard 100 DPI for crisp native HiDPI window rendering (savefig still exports at 300 DPI).
+    fig, ax = plt.subplots(figsize=(base_w, base_h), dpi=100, constrained_layout=True)
     ax.grid(True, linestyle="-", alpha=0.6, color="#e5e5e5", zorder=0)
 
     # Set axis bounds (auto-expands cleanly if data exceeds default range)
@@ -167,12 +187,10 @@ def plot_figure_8_from_json(
     ymin = min(-1.5, float(np.floor(y.min() * 2) / 2))
     ymax = max(4.0, float(np.ceil(y.max() * 2) / 2))
 
-    # Plot dashed y = x reference line representing equal performance.
-    diag_min = max(xmin, ymin)
-    diag_max = min(xmax, ymax)
+    # Plot dashed y = x reference line extended far beyond default bounds so panning never clips it.
     diag_line, = ax.plot(
-        [diag_min, diag_max],
-        [diag_min, diag_max],
+        [-50.0, 50.0],
+        [-50.0, 50.0],
         linestyle="--",
         color="#111111",
         linewidth=1.6,
@@ -184,9 +202,9 @@ def plot_figure_8_from_json(
         x_above,
         y_above,
         s=dot_size,
-        color="#3182bd",
+        color=BLUE,
         alpha=0.85,
-        edgecolors="#1f5a87",
+        edgecolors=BLUE_BORDER,
         linewidths=0.6,
         zorder=3,
     )
@@ -194,22 +212,23 @@ def plot_figure_8_from_json(
         x_below,
         y_below,
         s=dot_size,
-        color="#e65555",
+        color=RED,
         alpha=0.85,
-        edgecolors="#a62b2b",
+        edgecolors=RED_BORDER,
         linewidths=0.6,
         zorder=3,
     )
 
     # Plot exact ties (if any exist) in neutral gray on the diagonal.
+    sc_ties = None
     if n_ties > 0:
-        ax.scatter(
-            x[ties_mask],
-            y[ties_mask],
+        sc_ties = ax.scatter(
+            x_ties,
+            y_ties,
             s=dot_size,
-            color="#888888",
+            color=YELLOW,
             alpha=0.85,
-            edgecolors="#444444",
+            edgecolors=YELLOW_BORDER,
             linewidths=0.6,
             zorder=3,
         )
@@ -220,7 +239,7 @@ def plot_figure_8_from_json(
         [mean_dg2],
         s=210,
         marker="*",
-        facecolor="#f4c430",
+        facecolor=YELLOW,
         edgecolor="#000000",
         linewidth=1.3,
         zorder=5,
@@ -244,9 +263,9 @@ def plot_figure_8_from_json(
         f"$\\mathbf{{DeepGaze\\ II\\ better}}$\n{n_dg2_better} / {n_total} images ({pct_dg2_better:.1f}%)",
         transform=ax.transAxes,
         fontsize=10,
-        color="#1b6ca8",
+        color=BLUE_TEXT,
         linespacing=1.35,
-        bbox=dict(boxstyle="square,pad=0.35", facecolor="#eaf3fa", edgecolor="none", alpha=0.9),
+        bbox=dict(boxstyle="square,pad=0.35", facecolor=BLUE_BG, edgecolor="none", alpha=0.9),
         zorder=4,
     )
 
@@ -256,9 +275,9 @@ def plot_figure_8_from_json(
         f"$\\mathbf{{ICF\\ better}}$\n{n_icf_better} / {n_total} images ({pct_icf_better:.1f}%)",
         transform=ax.transAxes,
         fontsize=10,
-        color="#c9302c",
+        color=RED_TEXT,
         linespacing=1.35,
-        bbox=dict(boxstyle="square,pad=0.35", facecolor="#fceeee", edgecolor="none", alpha=0.9),
+        bbox=dict(boxstyle="square,pad=0.35", facecolor=RED_BG, edgecolor="none", alpha=0.9),
         zorder=4,
     )
 
@@ -290,8 +309,8 @@ def plot_figure_8_from_json(
             [0],
             marker="o",
             color="w",
-            markerfacecolor="#3182bd",
-            markeredgecolor="#1f5a87",
+            markerfacecolor=BLUE,
+            markeredgecolor=BLUE_BORDER,
             markeredgewidth=0.6,
             markersize=6.5,
             label=f"DeepGaze II > ICF ({n_dg2_better} images)",
@@ -301,8 +320,8 @@ def plot_figure_8_from_json(
             [0],
             marker="o",
             color="w",
-            markerfacecolor="#e65555",
-            markeredgecolor="#a62b2b",
+            markerfacecolor=RED,
+            markeredgecolor=RED_BORDER,
             markeredgewidth=0.6,
             markersize=6.5,
             label=f"ICF > DeepGaze II ({n_icf_better} images)",
@@ -320,13 +339,30 @@ def plot_figure_8_from_json(
             [0],
             marker="*",
             color="w",
-            markerfacecolor="#f4c430",
+            markerfacecolor=YELLOW,
             markeredgecolor="#000000",
             markeredgewidth=1.0,
             markersize=11,
             label=f"Mean performance (ICF: {mean_icf:.2f}, DeepGaze II: {mean_dg2:.2f})",
         ),
     ]
+
+    if n_ties > 0:
+        legend_elements.insert(
+            2,
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                color="w",
+                markerfacecolor=YELLOW,
+                markeredgecolor=YELLOW_BORDER,
+                markeredgewidth=0.6,
+                markersize=6.5,
+                label=f"Similar performance ({n_ties} images, tol={TOLERANCE:g})",
+            ),
+        )
+
     leg = ax.legend(
         handles=legend_elements,
         loc="lower right",
@@ -350,6 +386,104 @@ def plot_figure_8_from_json(
         "better than the ICF model, while for images below the diagonal (red dots) the ICF model is better."
     )
     sup_caption = fig.supxlabel(caption, fontsize=9.0, color="#111111", linespacing=1.35)
+
+    # Interactive hover tooltip (hidden during PNG export, shown on mouseover).
+    hover_annot = ax.annotate(
+        "",
+        xy=(0, 0),
+        xytext=(12, 12),
+        textcoords="offset points",
+        bbox=dict(boxstyle="round,pad=0.35", facecolor="#222222", edgecolor="#555555", alpha=0.92),
+        color="#ffffff",
+        fontsize=8.5,
+        fontweight="bold",
+        zorder=10,
+    )
+    hover_annot.set_visible(False)
+
+    scatter_groups = [(sc_above, x_above, y_above, ids_above), (sc_below, x_below, y_below, ids_below)]
+    if sc_ties is not None:
+        scatter_groups.append((sc_ties, x_ties, y_ties, ids_ties))
+
+    # Track pixel-anchored click-drag state so axis span stays strictly constant during pan.
+    pan_state = {"pressed": False, "x_pix": 0.0, "y_pix": 0.0, "xlim": (xmin, xmax), "ylim": (ymin, ymax)}
+
+    def on_scroll(event: MouseEvent) -> None:
+        """Zoom in/out centered at the mouse cursor when scrolling the wheel."""
+        if event.inaxes != ax or event.xdata is None or event.ydata is None:
+            return
+        scale_factor = 0.82 if event.button == "up" else 1.22
+        cur_xlim = ax.get_xlim()
+        cur_ylim = ax.get_ylim()
+
+        new_w = (cur_xlim[1] - cur_xlim[0]) * scale_factor
+        new_h = (cur_ylim[1] - cur_ylim[0]) * scale_factor
+        relx = (cur_xlim[1] - event.xdata) / (cur_xlim[1] - cur_xlim[0])
+        rely = (cur_ylim[1] - event.ydata) / (cur_ylim[1] - cur_ylim[0])
+
+        ax.set_xlim([event.xdata - new_w * (1 - relx), event.xdata + new_w * relx])
+        ax.set_ylim([event.ydata - new_h * (1 - rely), event.ydata + new_h * rely])
+        fig.canvas.draw_idle()
+
+    def on_press(event: MouseEvent) -> None:
+        """Start drag-panning on left-click inside the plot axes (when toolbar mode is idle)."""
+        if event.inaxes != ax or event.button != 1:
+            return
+        if getattr(fig.canvas.toolbar, "mode", "") != "":
+            return
+        # Freeze constrained_layout once user begins panning so axis box never shifts
+        if fig.get_layout_engine() is not None:
+            fig.set_layout_engine("none")
+        pan_state["pressed"] = True
+        pan_state["x_pix"] = event.x
+        pan_state["y_pix"] = event.y
+        pan_state["xlim"] = ax.get_xlim()
+        pan_state["ylim"] = ax.get_ylim()
+
+    def on_release(event: MouseEvent) -> None:
+        """Stop drag-panning when mouse button is released."""
+        pan_state["pressed"] = False
+
+    def on_motion(event: MouseEvent) -> None:
+        """Handle both pixel-locked panning and hover tooltips showing image index."""
+        if pan_state["pressed"]:
+            bbox = ax.get_window_extent()
+            if bbox.width > 0 and bbox.height > 0:
+                x0, x1 = pan_state["xlim"]
+                y0, y1 = pan_state["ylim"]
+                dx = (event.x - pan_state["x_pix"]) * (x1 - x0) / bbox.width
+                dy = (event.y - pan_state["y_pix"]) * (y1 - y0) / bbox.height
+                ax.set_xlim(x0 - dx, x1 - dx)
+                ax.set_ylim(y0 - dy, y1 - dy)
+                fig.canvas.draw_idle()
+            return
+
+        if event.inaxes != ax:
+            if hover_annot.get_visible():
+                hover_annot.set_visible(False)
+                fig.canvas.draw_idle()
+            return
+
+        for sc, xs, ys, ids in scatter_groups:
+            cont, ind = sc.contains(event)
+            if cont:
+                idx = ind["ind"][0]
+                px, py = xs[idx], ys[idx]
+                hover_annot.xy = (px, py)
+                hover_annot.set_text(f"Image #{ids[idx]}\nICF: {px:.3f} | DG2: {py:.3f}")
+                # Flip tooltip offset near the top/right edges so it stays inside the frame
+                x_mid = sum(ax.get_xlim()) / 2
+                y_mid = sum(ax.get_ylim()) / 2
+                offset_x = -115 if px > x_mid else 12
+                offset_y = -32 if py > y_mid else 12
+                hover_annot.set_position((offset_x, offset_y))
+                hover_annot.set_visible(True)
+                fig.canvas.draw_idle()
+                return
+
+        if hover_annot.get_visible():
+            hover_annot.set_visible(False)
+            fig.canvas.draw_idle()
 
     def on_resize(event: ResizeEvent) -> None:
         """Proportionally scale fonts, markers, and lines when window resizes."""
@@ -375,13 +509,19 @@ def plot_figure_8_from_json(
 
         sc_above.set_sizes([dot_size * (scale ** 2)])
         sc_below.set_sizes([dot_size * (scale ** 2)])
+        if sc_ties is not None:
+            sc_ties.set_sizes([dot_size * (scale ** 2)])
         sc_star.set_sizes([210 * (scale ** 2)])
         diag_line.set_linewidth(1.6 * scale)
 
+    fig.canvas.mpl_connect("scroll_event", on_scroll)
+    fig.canvas.mpl_connect("button_press_event", on_press)
+    fig.canvas.mpl_connect("button_release_event", on_release)
+    fig.canvas.mpl_connect("motion_notify_event", on_motion)
     fig.canvas.mpl_connect("resize_event", on_resize)
 
     # Export high-resolution PNG before opening the interactive GUI window.
-    plt.savefig(output_path, dpi=300, bbox_inches="tight", pad_inches=0.15)
+    fig.savefig(output_path, dpi=300, bbox_inches="tight", pad_inches=0.15)
     if show:
         plt.show()
 
