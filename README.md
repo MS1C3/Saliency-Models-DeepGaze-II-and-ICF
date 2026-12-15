@@ -129,7 +129,7 @@ python ModelsFromCheckpoints/reproduce_fig8.py
 This reads per-image IG values from `ModelsFromCheckpoints/results/mit1003_dg2_eval.json` and `ModelsFromCheckpoints/results/mit1003_icf_eval.json`.
 Dynamically counts the number of images where DeepGaze II > ICF vs. ICF > DeepGaze II and computes dataset means.
 
-A window contains a plot will show up, enabling zooming and moving the plot. Hovering on a point gives details about the image ID, and IG on both DeepGaze II and ICF.
+A window contains a plot will show up, enabling zooming and moving the plot. Hovering over a point shows the Image ID, and IG for both DeepGazeII and ICF.
 
 1.6.2. **Saved figure location:** `ModelsFromCheckpoints/results/figure_8_recreation.png`.
 
