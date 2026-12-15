@@ -37,6 +37,7 @@ from utilities.folds_helpers.splits import get_mit1003_splits, MODEL_SPLIT_SEEDS
 ##THis is just the direction your images wil come
 RESULTS_DIR = SCRIPT_DIR / "results"
 
+TOLERANCE = 1e-2  # for comparing IG scores.
 
 def top_peaks(logp, n, radius):
     """This medthod will return the (x, y) positions of the n highest peaks of a map, at least `radius` pixels apart."""
@@ -63,10 +64,10 @@ def load_scores(model_key):
 
 
 def better_model(scores, image_id):
-    """Return "DeepGaze II", "ICF" or "Equal" (IG differs by <= 1e-8) for this image."""
+    """Return "DeepGaze II", "ICF" or "Equal" (IG differs by <= TOLERANCE) for this image."""
     dg2_ig = scores["deepgaze2"][str(image_id)]["IG"]
     icf_ig = scores["icf"][str(image_id)]["IG"]
-    if abs(dg2_ig - icf_ig) <= 1e-8:
+    if abs(dg2_ig - icf_ig) <= TOLERANCE:
         return "Equal"
     return "DeepGaze II" if dg2_ig > icf_ig else "ICF"
 
@@ -99,7 +100,7 @@ def plot_image(img, image_id, human_x, human_y, logps, scores, n_pred, out_path)
         diff = abs(scores["deepgaze2"][str(image_id)]["IG"] - scores["icf"][str(image_id)]["IG"])
         winner = better_model(scores, image_id)
         if winner == "Equal":
-            title += "\nEqual (difference <= 1e-8 bits/fixation)"
+            title += f"\nEqual (difference <= {TOLERANCE} bits/fixation)"
         else:
             title += "\nBetter: " + winner + " by " + str(round(diff, 2)) + " bits/fixation"
     axes[1].set_title(title)
