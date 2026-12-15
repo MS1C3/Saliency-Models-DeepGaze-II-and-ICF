@@ -131,6 +131,11 @@ Dynamically counts the number of images where DeepGaze II > ICF vs. ICF > DeepGa
 
 1.6.2. **Saved figure location:** `ModelsFromCheckpoints/results/figure_8_recreation.png`.
 
+## 1.7. Image Verification
+To see per image what humans, DeepGaze II and ICF actually looked at please do the following command: <br> Run `python ModelsFromCheckpoints/visualize_mit1003.py` from the root and it makes an `Image verification` folder with one picture per image (`ImageID_N.png`, same ID as Figure 8). Takes a while, 1003 images!
+
+
+
 ---
 
 # 2. `ModelsFromScratch` Folder
