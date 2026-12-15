@@ -1,7 +1,7 @@
 # Core deep learning & scientific stack
 torch>=2.0.0
 torchvision>=0.15.0
-# IF Nivida GPU is available, install the appropriate version of torchvision:
+# If an NVIDIA GPU is available, install the appropriate version of torchvision:
 # pip uninstall -y torch torchvision
 # pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
 
@@ -21,4 +21,4 @@ h5py>=3.8.0
 setuptools<82
 
 # Optional: only needed once to run convert_dg2_tf_checkpoint() on DeepGazeII.ckpt
-tensorflow>=2.15.0
+# tensorflow>=2.15.0
