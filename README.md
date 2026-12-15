@@ -143,6 +143,14 @@ A window containing a plot will show up, enabling zooming and moving the plot. H
 ## 1.7. Image Verification
 To see per image what humans, DeepGaze II and ICF actually looked at, please run the following command: <br> Run `python ModelsFromCheckpoints/visualize_mit1003.py` from the root, and it makes an `Image verification` folder with one picture per image (`ImageID_N.png`, same ID as Figure 8). Takes a while, 1003 images!
 
+## 1.8. TensorFlow vs PyTorch Check
+To check that our PyTorch ports give the same output as the authors' original TensorFlow checkpoints (needs `tensorflow` and `scikit-image`), run from the root:
+```bash
+python ModelsFromCheckpoints/compare_tf_vs_pytorch.py deepgaze2 ModelsFromCheckpoints/checkpoints/DeepGazeII/DeepGazeII.ckpt ModelsFromCheckpoints/checkpoints/centerbias.npy
+python ModelsFromCheckpoints/compare_tf_vs_pytorch.py icf ModelsFromCheckpoints/checkpoints/ICF/ICF.ckpt ModelsFromCheckpoints/checkpoints/centerbias.npy
+```
+It prints the biggest difference in log p per image (below 1e-3 = `MATCH`, otherwise `FAIL`) and saves `ModelsFromCheckpoints/results/<model>_difference.png`. Earlier results: DeepGaze II 1.6e-5, ICF 1.7e-5, and with a transposed ICF colour matrix it gave 5.6, so the test can really fail.
+
 
 ---
 

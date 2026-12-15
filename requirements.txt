@@ -20,5 +20,8 @@ h5py>=3.8.0
 # Required by pysaliency (pkg_resources was removed in setuptools >= 82)
 setuptools<82
 
-# Optional: only needed once to run convert_dg2_tf_checkpoint() on DeepGazeII.ckpt
+# Optional: only needed to convert the checkpoints and to run compare_tf_vs_pytorch.py
 # tensorflow>=2.15.0
+
+# Test images for compare_tf_vs_pytorch.py
+scikit-image>=0.22.0
