@@ -127,12 +127,15 @@ def main():
     parser.add_argument("--indices", type=int, nargs="+", help="Image IDs to plot (default: all).")
     parser.add_argument("--limit", type=int, help="Only plot the first N images.")
     parser.add_argument("--n-pred-fix", type=int, default=10, help="Predicted fixations per model.")
-    parser.add_argument("--out-dir", default=str(PROJECT_ROOT / "Image verification"))
+    parser.add_argument("--highest", type=int, help="Only plot the N images with the biggest win for each model.")
+    parser.add_argument("--out-dir", help="Default: 'Image verification' (or 'Highest difference' with --highest).")
     args = parser.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    out_dir = Path(args.out_dir)
-    for folder in ["DeepGaze II better", "ICF better", "Equal"]:
+    default_dir = "Highest difference" if args.highest else "Image verification"
+    out_dir = Path(args.out_dir) if args.out_dir else PROJECT_ROOT / default_dir
+    suffix = " wins" if args.highest else " better"
+    for folder in ["DeepGaze II" + suffix, "ICF" + suffix, "Equal"]:
         (out_dir / folder).mkdir(parents=True, exist_ok=True)
 
     stimuli, fixations = pysaliency.get_mit1003(location=str(PROJECT_ROOT / "datasets"))
@@ -157,6 +160,12 @@ def main():
         if not scores[key]:
             raise FileNotFoundError("Please make sure to run eval_mit1003.py first, missing " + cfg["eval_json"] + "So please fix this first thank you :)")
 
+    if args.highest:
+        # Positive difference = DeepGaze II wins, negative = ICF wins.
+        diff = {int(k): v["IG"] - scores["icf"][k]["IG"] for k, v in scores["deepgaze2"].items()}
+        ranked = sorted(diff, key=diff.get)
+        image_ids = ranked[::-1][:args.highest] + ranked[:args.highest]
+
     with torch.no_grad():
         for image_id in tqdm(image_ids, desc="Plotting"):
             img = stimuli[image_id].stimulus_data
@@ -173,7 +182,8 @@ def main():
                 logps[key] = member_maps[0, 0].cpu().numpy().astype(np.float64)
 
             human_x, human_y, _ = adapter.fixations(image_id)
-            folder = out_dir / (better_model(scores, image_id) + " better" if better_model(scores, image_id) != "Equal" else "Equal")
+            winner = better_model(scores, image_id)
+            folder = out_dir / (winner if winner == "Equal" else winner + suffix)
             out_path = folder / ("ImageID_" + str(image_id) + ".png")
             plot_image(img, image_id, human_x, human_y, logps, scores, args.n_pred_fix, out_path)
     #Just for the sake of progress for me
