@@ -4,6 +4,7 @@ on a deeper level.
 Each image includes:
     - The image ID
     - The original image alongside its fixations from the subjects, DeepGaze II and ICF
+    - The ground truth map (that is the human fixations blurred into a saliency map)
     - The produced saliency maps
 """
 
@@ -22,6 +23,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import torch
+from scipy.ndimage import gaussian_filter
 from tqdm import tqdm
 import pysaliency
 
@@ -38,6 +40,18 @@ from utilities.folds_helpers.splits import get_mit1003_splits, MODEL_SPLIT_SEEDS
 RESULTS_DIR = SCRIPT_DIR / "results"
 
 TOLERANCE = 1e-2  # for comparing IG scores.
+GROUND_TRUTH_SIGMA = 30  # blur (in pixels) used to turn the human fixation points into a smooth map.
+#I personally took 30, as then on a 1024pixel picture it corresponds to roughly 1 degree. Don't know what the paper says, so I mark this as a TODO!
+
+
+def ground_truth_map(human_x, human_y, height, width):
+    """Put a 1 on every human fixation and after that we blur it, so we get a saliency map we can compare to the models themselves as a ground truth"""
+    fixation_map = np.zeros((height, width))
+    for x, y in zip(human_x, human_y):
+        fixation_map[min(int(y), height - 1), min(int(x), width - 1)] += 1
+    blurred = gaussian_filter(fixation_map, sigma=GROUND_TRUTH_SIGMA)
+    return blurred / blurred.max()
+
 
 def top_peaks(logp, n, radius):
     """This medthod will return the (x, y) positions of the n highest peaks of a map, at least `radius` pixels apart."""
@@ -76,7 +90,7 @@ def plot_image(img, image_id, human_x, human_y, logps, scores, n_pred, out_path)
     """This whole ah method is basically for plotting the picture we want using matplotlib"""
     height, width = img.shape[:2]
     radius = int(0.08 * min(height, width))
-    fig, axes = plt.subplots(1, 4, figsize=(20, 5), constrained_layout=True)
+    fig, axes = plt.subplots(1, 5, figsize=(25, 5), constrained_layout=True)
 
     # 1. First the Clean image ofcourse with the image ID.
     axes[0].imshow(img.astype(np.uint8))
@@ -105,8 +119,15 @@ def plot_image(img, image_id, human_x, human_y, logps, scores, n_pred, out_path)
             title += "\nBetter: " + winner + " by " + str(round(diff, 2)) + " bits/fixation"
     axes[1].set_title(title)
 
-    # Then as a 3 and 4 we want to plot the Saliency maps to see what both produced.
-    for ax, key, name in [(axes[2], "deepgaze2", "DeepGaze II"), (axes[3], "icf", "ICF")]:
+    # 3. Then as a third here is the ground truth: what the humans actually looked at, which is shown as a saliency map.
+    truth = ground_truth_map(human_x, human_y, height, width)
+    axes[2].imshow(truth, cmap="viridis_r")
+    # Fixed levels above 0, otherwise matplotlib also draws a line where the blur ends in exact zeros.
+    axes[2].contour(np.arange(width), np.arange(height), truth, levels=[0.25, 0.5, 0.75], colors="black", linewidths=1)
+    axes[2].set_title("Ground truth\n(" + str(len(human_x)) + " human fixations, blur " + str(GROUND_TRUTH_SIGMA) + " px)")
+
+    # Then as a 4 and 5 we want to plot the Saliency maps to see what both produced.
+    for ax, key, name in [(axes[3], "deepgaze2", "DeepGaze II"), (axes[4], "icf", "ICF")]:
         density = np.exp(logps[key] - logps[key].max())
         ax.imshow(density, cmap="viridis_r")  # yellow = low, purple = high
         ax.contour(np.arange(width), np.arange(height), density, levels=3, colors="black", linewidths=1)
