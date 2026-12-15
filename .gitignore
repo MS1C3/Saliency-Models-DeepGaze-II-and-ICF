@@ -222,9 +222,9 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Project-specific: Datasets, model checkpoints, and cached binary matrices
-datasets/
-**/datasets/
+# Project-specific: Dataset subdirectories, model checkpoints, and cached binary matrices
+datasets/*/
+**/datasets/*/
 *.hdf5
 *.h5
 *.ckpt*
