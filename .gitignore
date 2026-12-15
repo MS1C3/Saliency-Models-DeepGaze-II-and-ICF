@@ -239,3 +239,8 @@ datasets/
 **/checkpoints/MIT1003/
 !**/checkpoints/metrics/*.json
 !**/checkpoints/metrics/*.txt
+# PyCharm project settings (local IDE config)
+.idea/
+
+# Generated output of visualize_mit1003.py
+Image verification/
