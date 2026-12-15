@@ -120,20 +120,21 @@ All computed summary and per-image evaluation metrics are saved inside the `Mode
 ## 1.6. Reproducing Figure 8
 ![Figure 8: Performances of DeepGaze II and ICF on MIT1003](ModelsFromCheckpoints/results/figure_8_recreation.png)
 
-1.6.1. **Generate Figure 8:** Once both JSON evaluation files exist in `ModelsFromCheckpoints/results/`, generate the per-image **Information Gain (IG)** comparison plot (Figure 8). Run in the terminal:
+1.6.1. **Generate Interactable Figure 8:** Once both JSON evaluation files exist in `ModelsFromCheckpoints/results/`, generate the per-image **Information Gain (IG)** comparison plot (Figure 8). Run in the terminal:
 
 ```bash
 python ModelsFromCheckpoints/reproduce_fig8.py
 ```
 
-Reads per-image IG values from `ModelsFromCheckpoints/results/mit1003_dg2_eval.json` and `ModelsFromCheckpoints/results/mit1003_icf_eval.json`.
+This reads per-image IG values from `ModelsFromCheckpoints/results/mit1003_dg2_eval.json` and `ModelsFromCheckpoints/results/mit1003_icf_eval.json`.
 Dynamically counts the number of images where DeepGaze II > ICF vs. ICF > DeepGaze II and computes dataset means.
+
+A window contains a plot will show up, enabling zooming and moving the plot. Hovering on a point gives details about the image ID, and IG on both DeepGaze II and ICF.
 
 1.6.2. **Saved figure location:** `ModelsFromCheckpoints/results/figure_8_recreation.png`.
 
 ## 1.7. Image Verification
 To see per image what humans, DeepGaze II and ICF actually looked at please do the following command: <br> Run `python ModelsFromCheckpoints/visualize_mit1003.py` from the root and it makes an `Image verification` folder with one picture per image (`ImageID_N.png`, same ID as Figure 8). Takes a while, 1003 images!
-
 
 
 ---

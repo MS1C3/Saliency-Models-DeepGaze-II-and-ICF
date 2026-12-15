@@ -82,13 +82,13 @@ class PysaliencyDatasetAdapter:
         self.fix_subj = np.asarray(fixations.subjects)  # Observer ID per fixation
 
     def fixations(self, i):
-        """Return raw pixel coordinates `(x, y)` and `subjects` for all fixations on image `i`.
+        """Return raw pixel coordinates (x, y) and subjects for all fixations on image i.
 
         Args:
-            i: Zero-based stimulus index (`0 <= i < len(stimuli)`).
+            i: Zero-based stimulus index (0 <= i < len(stimuli)).
 
         Returns:
-            Tuple `(x, y, subjects)` of 1D NumPy arrays for image `i`.
+            Tuple (x, y, subjects) of 1D NumPy arrays for image i.
         """
         m = self.fix_n == i
         return self.fix_x[m], self.fix_y[m], self.fix_subj[m]
