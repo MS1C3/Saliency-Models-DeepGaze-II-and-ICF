@@ -29,6 +29,11 @@ pip install -r requirements.txt
 ## 1.2. Pretrained Checkpoints & Conversion (.ckpt → .pt)
 The official pretrained DeepGaze II and ICF weights were originally released as TensorFlow checkpoints (`.ckpt`) and must be converted into standalone PyTorch checkpoints (`.pt`) before running evaluation:
 
+If TensorFlow is not installed, run in the terminal:
+```bash
+pip install tensorflow>=2.15.0
+```
+
 1.2.1. **Download the Checkpoints:** Download the [`checkpoints` folder from Google Drive](https://drive.google.com/drive/folders/1FFCcfwAOQGmIwhKUN6U24r3MS9egE-jj) and place with the following structure:
 
 ```text
