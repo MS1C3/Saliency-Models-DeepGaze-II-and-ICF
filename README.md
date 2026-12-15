@@ -1,7 +1,7 @@
 # Saliency-Models-DeepGaze-II-and-ICF
 Reproduction of Kümmerer’s 2017 paper (*"Understanding Low- and High-Level Contributions to Fixation Prediction"*).
 
-Below are the step-by-step instructions on how to use. ERroR? GOod Luck!
+Below are the step-by-step instructions on how to use it. Consult LLMs in case of errors.
 
 ---
 
@@ -29,22 +29,19 @@ pip install -r requirements.txt
 ## 1.2. Pretrained Checkpoints & Conversion (.ckpt → .pt)
 The official pretrained DeepGaze II and ICF weights were originally released as TensorFlow checkpoints (`.ckpt`) and must be converted into standalone PyTorch checkpoints (`.pt`) before running evaluation:
 
-If TensorFlow is not installed, run in the terminal:
-```bash
-pip install tensorflow>=2.15.0
-```
-
-1.2.1. **Download the Checkpoints:** Download the [`checkpoints` folder from Google Drive](https://drive.google.com/drive/folders/1FFCcfwAOQGmIwhKUN6U24r3MS9egE-jj) and place with the following structure:
+**Download the Checkpoints:** Download the [`checkpoints` folder from Google Drive](https://drive.google.com/drive/folders/1FFCcfwAOQGmIwhKUN6U24r3MS9egE-jj) and place with the following structure:
 
 ```text
 Saliency-Models-DeepGaze-II-and-ICF/
 └── ModelsFromCheckpoints/
     └── checkpoints/
         ├── DeepGazeII/
+        │   ├── deepgaze2_official.pt
         │   ├── DeepGazeII.ckpt.data-00000-of-00001
         │   ├── DeepGazeII.ckpt.index
         │   └── DeepGazeII.ckpt.meta
         ├── ICF/
+        │   ├── icf_official.pt
         │   ├── ICF.ckpt.data-00000-of-00001
         │   ├── ICF.ckpt.index
         │   └── ICF.ckpt.meta
@@ -54,7 +51,12 @@ Saliency-Models-DeepGaze-II-and-ICF/
         └── centerbias.npy
 ```
 
-1.2.2. **Convert Checkpoints to PyTorch (`.pt`):** Run the conversion utilities in your terminal from the project **root** directory to export standalone PyTorch weight files (`deepgaze2_official.pt` and `icf_official.pt`).
+**(Optional) Convert Checkpoints to PyTorch (`.pt`):** If `deepgaze2_official.pt` and/or `icf_official.pt` are not found in the downloaded folder. Run the conversion utilities in your terminal from the project **root** directory to export standalone PyTorch weight files (`deepgaze2_official.pt` and `icf_official.pt`).
+
+If TensorFlow is not installed:
+```bash
+pip install tensorflow>=2.15.0
+```
 
 Convert DeepGaze II
 ```bash
@@ -134,14 +136,13 @@ python ModelsFromCheckpoints/reproduce_fig8.py
 This reads per-image IG values from `ModelsFromCheckpoints/results/mit1003_dg2_eval.json` and `ModelsFromCheckpoints/results/mit1003_icf_eval.json`.
 Dynamically counts the number of images where DeepGaze II > ICF vs. ICF > DeepGaze II and computes dataset means.
 
-A window contains a plot will show up, enabling zooming and moving the plot. Hovering over a point shows the Image ID, and IG for both DeepGazeII and ICF.
+A window containing a plot will show up, enabling zooming and moving the plot. Hovering over a point shows the Image ID and IG for both DeepGazeII and ICF.
 
 1.6.2. **Saved figure location:** `ModelsFromCheckpoints/results/figure_8_recreation.png`.
 
 ## 1.7. Image Verification
 To see per image what humans, DeepGaze II and ICF actually looked at please do the following command: <br> Run `python ModelsFromCheckpoints/visualize_mit1003.py` from the root and it makes an `Image verification` folder with one picture per image (`ImageID_N.png`, same ID as Figure 8). Takes a while, 1003 images!
 The 10 biggest wins per model are already in the `Highest difference` folder (made with `--highest 10`), so you can look at them straight away.
-
 
 ---
 
