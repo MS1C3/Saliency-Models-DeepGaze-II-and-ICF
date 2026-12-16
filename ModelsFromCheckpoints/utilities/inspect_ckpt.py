@@ -2,17 +2,38 @@
 Inspect variable names, shapes, and dtypes inside TensorFlow checkpoints for ICF and DeepGaze II.
 
 This utility uses TensorFlow's low-level CheckpointReader (tf.train.load_checkpoint)
-to read variable metadata directly from .index / .data-* checkpoint shards without
-needing to reconstruct or execute the original TensorFlow computation graph.
+to read variable metadata directly from .index / .data-* checkpoint shards,
+and optionally parses the serialized MetaGraphDef protobuf in .meta—all without reconstructing or executing the original TensorFlow computation graph.
 
 Supports inspecting either model individually or both sequentially via CLI arguments,
 and automatically resolves PROJECT_ROOT regardless of where the script is placed within the repository.
 
+Checkpoint Bundle Files (per model prefix, e.g., ICF.ckpt / DeepGazeII.ckpt):
+    - <prefix>.index:
+        Structure: Sorted binary key-value table (SSTable) mapping each variable name (key)
+            to a BundleEntryProto record containing dtype, shape, shard_id, byte offset, and byte size.
+        Usage: Read immediately by tf.train.load_checkpoint() to list all tensor names, shapes,
+            and dtypes without loading any weights into RAM.
+
+    - <prefix>.data-00000-of-*:
+        Structure: Contiguous raw binary data shard(s) storing the actual serialized tensor
+            buffers (weights, biases, and scalars) laid out back-to-back.
+        Usage: Read selectively on demand only when reader.get_tensor(name) is called
+            (e.g., when --show-scalars jumps to a scalar's byte offset and reads its exact bytes).
+
+    - <prefix>.meta:
+        Structure: Serialized Protocol Buffer (MetaGraphDef) containing the full TensorFlow
+            computation graph (nodes, ops, collections, and signatures).
+        Usage: Completely ignored by CheckpointReader, since inspecting stored tensors does
+            not require reconstructing or executing the computation graph.
+
 Usage:
-    python ModelsFromCheckpoints/utilities/inspect_ckpt.py                              # Inspects both ICF and DeepGaze II
-    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model icf                  # ICF only
-    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model deepgaze2            # DeepGaze II only
-    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model both --show-scalars  # Inspects both and prints scalar values
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py                                              # Inspects both ICF and DeepGaze II variables
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model icf                                  # ICF variables only
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model deepgaze2                            # DeepGaze II variables only
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model both --show-scalars                  # Inspects both and prints scalar values
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model <icf or deepgaze2> --inspect-meta    # Also dumps all .meta graph nodes for ICF or DeepGaze II
+    python ModelsFromCheckpoints/utilities/inspect_ckpt.py --model <icf or deepgaze2> --inspect-meta --meta-filter saliency_map_0   # Filters .meta nodes by substring
 """
 
 import argparse
@@ -71,8 +92,8 @@ def inspect_checkpoint(model_name: str, ckpt_path: Path, show_scalars: bool = Fa
 
     # Open a read-only CheckpointReader without initializing a TF session or graph.
     reader = tf.train.load_checkpoint(str(ckpt_path))
-    var_to_shape = reader.get_variable_to_shape_map()
-    var_to_dtype = reader.get_variable_to_dtype_map()
+    var_to_shape = reader.get_variable_to_shape_map() # .index file
+    var_to_dtype = reader.get_variable_to_dtype_map() # .index file
 
     print("=" * 100)
     print(f"{model_name} | Found {len(var_to_shape)} variables in {ckpt_path}")
@@ -87,12 +108,57 @@ def inspect_checkpoint(model_name: str, ckpt_path: Path, show_scalars: bool = Fa
         # Optionally display scalar parameters (e.g., finalizer alpha and sigma).
         # Scalar tensors have an empty shape list ([]); fetch their concrete value if requested.
         if show_scalars and len(shape) == 0:
-            val = reader.get_tensor(name).item()
+            val = reader.get_tensor(name).item() # .data-* file
             line += f" | val={val:.6f}"
 
         print(line)
     print()
 
+def inspect_meta_graph(model_name: str, ckpt_path: Path, filter_substr: str | None = None) -> None:
+    """Parse and print operation nodes from a TensorFlow `.meta` MetaGraphDef file.
+
+    Reads the serialized `MetaGraphDef` Protocol Buffer directly from `<ckpt_path>.meta`
+    without reconstructing or executing a TensorFlow computation graph, listing node names,
+    op types, and input tensor dependencies (useful for verifying architectural constants
+    such as Gaussian blur kernel taps or PCA projection ops).
+
+    Args:
+        model_name: Human-readable display label for the model (e.g., `"ICF"` or `"DEEPGAZE2"`).
+        ckpt_path: Path prefix to the TensorFlow checkpoint (excluding `.meta` suffix).
+        filter_substr: Optional case-insensitive substring to filter operation names
+            (e.g., `"saliency_map_0"` or `"color_pca"`). If None, prints all nodes.
+    """
+    meta_file = Path(f"{ckpt_path}.meta")
+    if not meta_file.exists():
+        print(f"[SKIP] {model_name}: .meta file not found at {meta_file}")
+        return
+
+    # Parse the raw MetaGraphDef protobuf directly from disk without importing into a tf.Graph.
+    meta_graph = tf.compat.v1.MetaGraphDef()
+    meta_graph.ParseFromString(meta_file.read_bytes())
+
+    nodes = meta_graph.graph_def.node
+    if filter_substr:
+        needle = filter_substr.lower()
+        nodes = [n for n in nodes if needle in n.name.lower()]
+
+    print("=" * 100)
+    print(f"{model_name} | MetaGraphDef nodes ({len(nodes)} matched) in {meta_file}")
+    print("=" * 100)
+
+    for node in nodes:
+        inputs_preview = ", ".join(node.input[:4])
+        if len(node.input) > 4:
+            inputs_preview += f", ... (+{len(node.input) - 4} more)"
+
+        extra = ""
+        if node.op == "Const" and "value" in node.attr:
+            arr = tf.make_ndarray(node.attr["value"].tensor)
+            if arr.size <= 8:
+                extra = f" | value={arr.tolist()}"
+
+        print(f"  {node.name:65s} | op={node.op:18s} | inputs=[{inputs_preview}]{extra}")
+    print()
 
 def parse_args() -> argparse.Namespace:
     """Configure and parse command-line flags for selecting target checkpoints and output detail.
@@ -112,6 +178,15 @@ def parse_args() -> argparse.Namespace:
         "--show-scalars", action="store_true",
         help="Also print values of scalar variables (such as alpha and sigma).",
     )
+    parser.add_argument(
+        "--inspect-meta", action="store_true",
+        help="Also inspect computation graph nodes stored in the .meta MetaGraphDef file.",
+    )
+    parser.add_argument(
+        "--meta-filter", type=str, default=None,
+        help="Case-insensitive substring filter for .meta node names (e.g., 'saliency_map_0').",
+    )
+
     return parser.parse_args()
 
 
@@ -127,6 +202,12 @@ def main() -> None:
             ckpt_path=CHECKPOINT_PATHS[key],
             show_scalars=args.show_scalars,
         )
+        if args.inspect_meta:
+            inspect_meta_graph(
+                model_name=key.upper(),
+                ckpt_path=CHECKPOINT_PATHS[key],
+                filter_substr=args.meta_filter,
+            )
 
 
 if __name__ == "__main__":
