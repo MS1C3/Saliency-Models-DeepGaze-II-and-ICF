@@ -38,7 +38,6 @@ def resolve_project_root(start_path: Path) -> Path:
 
     Args:
         start_path: Resolved filesystem path to this script (Path(__file__).resolve()).
-
     Returns:
         Path to the repository root directory, or start_path.parents[2] as fallback.
     """
@@ -69,41 +68,56 @@ def get_chunks(n_stimuli: int, random_flag: bool, seed: int = 42) -> list[list[i
         random_flag: If True, shuffles image indices with np.random.RandomState(seed) before splitting.
             If False, keeps sequential index order.
         seed: Random seed passed to np.random.RandomState when random_flag=True.
-
     Returns:
         A list of 10 index lists (chunks[0] through chunks[9]),
         where chunks[k] contains the held-out image indices for readout head k.
     """
+    # Creates a list of all 0-based image indices [0, 1, 2, ..., n_stimuli - 1] ([0, 1, ..., 1002] for MIT1003).
     inds = list(range(n_stimuli))
     if random_flag:
+        # Creates an isolated NumPy random number generator seeded with seed (default 42, matching pysaliency's cross-validation convention)
+        # and shuffles inds in place so images are distributed randomly across folds rather than grouped by category/order.
         rst = np.random.RandomState(seed=seed)
         rst.shuffle(inds)
+    # Calculates how many images belong in each of the 10 folds using ceiling division.
+    # Using floor would end up with 11 chunks!
     size = int(np.ceil(n_stimuli / 10))
+
     return list(chunked(inds, size=size))
 
 def evaluate_split(S: np.ndarray, chunks: list[list[int]]) -> tuple[float, float, float]:
-    """Compute mean in-sample vs. held-out log-likelihood across all 10 readout heads.
+    """
+    Compute mean in-sample vs. held-out log-likelihood across all 10 readout heads.
 
     Args:
         S: Score matrix of shape (10, n_stimuli) where S[k, i] is readout head k's
             mean log-density at human fixations on image i.
         chunks: 10-fold partition where chunks[k] is the held-out validation fold for head k.
-
     Returns:
         Tuple (train_mean, heldout_mean, gap) where:
             - train_mean: Mean log-likelihood across each head's 9 in-sample training folds.
             - heldout_mean: Mean log-likelihood across each head's 1 held-out validation fold.
             - gap: train_mean - heldout_mean (strongly positive only for the true training split).
     """
-    # Score each readout head k on its 1 held-out validation fold
+    # Out-of-sample (validation) log-likelihood. Score each readout head k on its 1 held-out validation fold.
+    # For each head k, takes the mean log-likelihood across the images in head k's held-out fold (chunks[k]).
+    # Then averages those 10 per-head out-of-sample means with equal weight (1/10 each).
     heldout = float(np.mean([S[k, chunks[k]].mean() for k in range(10)]))
-    # Score each readout head k on the remaining 9 training folds
+    # In-sample (training) log-likelihood. Score each readout head k on the remaining 9 training folds.
+    # np.delete remove the held-out chunk for each of the head.
+    # For each head k, takes the mean log-likelihood across the images NOT in head k's held-out.
+    # Then averages those 10 per-head in-sample means with equal weight (1/10 each).
     others = float(np.mean([np.delete(S[k], chunks[k]).mean() for k in range(10)]))
+
+    # Measures how much higher each head scores on its 9 training folds compared to its 1 unseen validation fold.
     gap = others - heldout
     return others, heldout, gap
 
 def verify_model_split(display_name: str, scores_path: Path, max_seed: int = 500) -> None:
-    """Search candidate 10-fold splits for a single model and print the best-matching split.
+    """
+    Identify the original 10-fold training split for a model by searching candidate partitions
+    (sequential and seeded random permutations) and selecting the split with the largest
+    in-sample vs. held-out log-likelihood gap (in_sample - held_out).
 
     Args:
         display_name: Human-readable label for the model (e.g., "DeepGaze II" or "ICF").
@@ -117,16 +131,16 @@ def verify_model_split(display_name: str, scores_path: Path, max_seed: int = 500
 
     # Load precomputed (10, 1003) per-head mean log-density matrix.
     S = np.load(scores_path)
-    n_stimuli = S.shape[1]
+    n_stimuli = S.shape[1] # Number of images.
 
     # Build candidate splits: unshuffled baseline + seeded random permutations 0..max_seed.
-    candidates = [("random=False (sequential)", get_chunks(n_stimuli, random_flag=False))]
+    candidates = [("random=False (sequential)", get_chunks(n_stimuli, random_flag=False))] # False -> Sequential indices [0,1..9].
     for seed in range(max_seed + 1):
         candidates.append((f"random=True, seed={seed}", get_chunks(n_stimuli, random_flag=True, seed=seed)))
 
     # Track the single split with the largest in-sample vs. held-out generalization gap.
     best_label = None
-    best_stats = None  # (train_mean, heldout_mean, gap)
+    best_stats = None # (train_mean, heldout_mean, gap)
 
     for label, chunks in candidates:
         stats = evaluate_split(S, chunks)
