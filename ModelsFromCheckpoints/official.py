@@ -98,34 +98,76 @@ def tf_conv2d_same(x: torch.Tensor, weight: torch.Tensor, stride: int = 1) -> to
     return F.conv2d(x, weight, stride=stride)
 
 class OfficialReadout(nn.Module):
-    """4-layer 1x1 convolutional readout head + learned Gaussian blur and center-bias weight."""
+    """4-layer 1x1 convolutional readout head + learned Gaussian blur (sigma) and center-bias weight (alpha)."""
 
     def __init__(self, in_channels: int = 2560):
         super().__init__()
+        # Conv2d and Parameter are classes. Both are registered as parameters, so load_state_dict() in OfficialModel.load() can overwrites these later.
+        # Each Conv2d is a convolutional layer, initiated with random weights and bias.
+        # Default: stride = 1, padding = 0. 1x1 conv, so it's pixel-wise, spatial dimension is preserved, no padding needed.
+        # Conv2d(in_channels, out_channels, kernel_size), and bias shape [out_channels] if bias=True.
         self.conv1 = nn.Conv2d(in_channels, 16, 1)
         self.conv2 = nn.Conv2d(16, 32, 1)
         self.conv3 = nn.Conv2d(32, 2, 1)
-        self.conv4 = nn.Conv2d(2, 1, 1, bias=False)
+        self.conv4 = nn.Conv2d(2, 1, 1, bias=False) # Last layer has no Bias.
+        # nn.Parameter register the scalars as parameters.
+        # torch.tenser constructs a scalar torch.Tensor, float32 by default. 1.0 and 5.0 are default values, overwritten later.
         self.alpha = nn.Parameter(torch.tensor(1.0))
         self.sigma = nn.Parameter(torch.tensor(5.0))
 
     def saliency(self, upsampled_features: torch.Tensor) -> torch.Tensor:
-        """Compute blurred pre-centerbias log-saliency map from backbone features."""
+        """Compute a blurred pre-centerbias log-saliency map from backbone features.
+
+        Passes upsampled_features through four sequential 1x1 convolutional layers
+        (with ReLU activations on the first three layers and no activation on the final projection),
+        then smooths the resulting single-channel logit map using a
+        separable 41-tap 2D Gaussian blur parameterized by self.sigma.
+
+        Args:
+            upsampled_features: Upsampled backbone feature tensor of shape
+                (B, C_in, H, W), where C_in is 2560 for DeepGaze II or 30 for ICF.
+        Returns:
+            Unnormalized, Gaussian-smoothed pre-centerbias log-saliency tensor of shape
+            (B, 1, H, W) before center-bias weighting (self.alpha) and spatial log-softmax normalization.
+        """
+        # class implements __call__(), can be called via instances: conv1(..). Here a forward pass is executed on the input.
         x = F.relu(self.conv1(upsampled_features))
         x = F.relu(self.conv2(x))
         x = F.relu(self.conv3(x))
-        x = self.conv4(x)
+        x = self.conv4(x) # Last layer has no Relu.
         return blur41(x, self.sigma)
 
 def blur41(x: torch.Tensor, sigma: torch.Tensor, taps: int = 41) -> torch.Tensor:
-    """Separable 2D Gaussian blur with fixed taps-tap kernel and replicate border padding."""
-    r = taps // 2
-    t = torch.arange(taps, device=x.device, dtype=x.dtype) - r
-    k = torch.exp(-(t ** 2) / (2 * sigma ** 2))
-    k = k / k.sum()
+    """Apply a separable 2D Gaussian blur with a fixed-length kernel and replicate border padding.
+
+    Constructs a normalized 1D Gaussian kernel of length taps (radius = taps // 2) parameterized by sigma,
+    then applies two sequential 1D convolutions (vertical pass followed by horizontal pass) using
+    replicate edge padding to prevent zero-padding border artifacts.
+
+    Args:
+        x: Input 4D tensor of shape (B, 1, H, W) representing raw pre-blur log-saliency logits.
+        sigma: Learnable scalar torch.Tensor controlling the standard deviation (width) of the Gaussian kernel in grid pixels.
+        taps: Odd integer specifying the 1D kernel length (default: 41, matching the fixed 41-tap filter compiled into the original TensorFlow .meta graphs).
+    Returns:
+        Gaussian-smoothed tensor of the same shape (B, 1, H, W) and dtype as x.
+    """
+    r = taps // 2 # Radius = 20 for taps=41 (From .meta files). // is floor integer division.
+    # torch.arange(41) creates [0, 1, 2, ..., 40]. Subtracting r (20) shifts the center to 0, producing [-20, -19, ..., -1, 0, +1, ..., +19, +20].
+    t = torch.arange(taps, device=x.device, dtype=x.dtype) - r # Pixel offset (distance) from the center tap (t=0). Shape is 1D tensor of 41 elements: [41].
+    k = torch.exp(-(t ** 2) / (2 * sigma ** 2)) # 1D Gaussian bell curve weights. Shape: [41].
+    k = k / k.sum() # Normalize so weights sum to 1 (preserves brightness).
+
+    # Vertical blur.
+    # Pads 20 rows on top and 20 rows on bottom by repeating the edge pixels (avoiding dark border (value = 0) artifacts),
+    # leaving left/right untouched (0, 0, top=20, bottom=20).
     x = F.pad(x, (0, 0, r, r), mode="replicate")
+    # k.view reshapes k (weights) into a vertical column kernel [1, 1, 41, 1] = [out_channels, in_channels, kH, kW].
+    # F.conv2d blurs vertically (shrinking height back by 40 (the padding) to original H).
     x = F.conv2d(x, k.view(1, 1, -1, 1))
+
+    # Horizontal blur. Same as Veritical, but now 20 columns on left and 20 columns on right (left=20, right=20, 0, 0).
     x = F.pad(x, (r, r, 0, 0), mode="replicate")
+    # Reshapes k into a horizontal row kernel [1, 1, 1, 41] and blurs horizontally (returning [B, 1, H, W]).
     return F.conv2d(x, k.view(1, 1, 1, -1))
 
 def _log_normalize(x: torch.Tensor) -> torch.Tensor:
@@ -149,12 +191,25 @@ class OfficialModel(nn.Module):
             p.requires_grad_(False)
 
     @classmethod
-    def load(cls, path: str):
-        """Load a converted PyTorch .pt checkpoint onto CPU in deterministic eval mode."""
+    def load(cls, path: str | Path) -> "OfficialModel":
+        """Load a converted PyTorch .pt checkpoint onto CPU in deterministic eval mode.
+
+        Args:
+            path: Filesystem path to the converted .pt checkpoint dictionary containing "state_dict" and "n_readouts".
+        Returns:
+            An instantiated subclass of OfficialModel with all weights loaded and set to evaluation mode.
+        """
+        # Deserializes the .pt archive file from disk into Python objects,
+        # remapping all saved tensors onto CPU RAM (so loading doesn't crash on machines without a CUDA GPU).
+        # d is a Python object torch.save(...) originally wrote.
+        # convert_icf_tf_checkpoint and convert_dg2_tf_checkpoint save 2 keys: {"state_dict": sd, "n_readouts": k}.
         d = torch.load(path, map_location="cpu")
-        m = cls(d["n_readouts"])
-        m.load_state_dict(d["state_dict"], strict=cls.strict_load)
-        return m.eval()
+        m = cls(d["n_readouts"]) # Initialize model (OfficialDeepGazeII or OfficialICF) with the correct number of readout heads.
+        # Iterates over every key-value pair in d["state_dict"] and copies the tensor values into the matching
+        # nn.Parameter or register_buffer inside the newly constructed model m.
+        m.load_state_dict(d["state_dict"], strict=cls.strict_load) # strict_load=True: PyTorch raises a RuntimeError if d["state_dict"] is missing any expected layer key or contains unexpected extra keys.
+        # Set to evaluation mode (disables dropout, batchnorm, etc.) and return the model instance.
+        return m.eval() # Set m.training = False, returning m itself at the end.
 
     def features(self, image: torch.Tensor) -> torch.Tensor:
         """Extract (B, C, ceil(H/4), ceil(W/4)) backbone features from (B, 3, H, W) RGB 0..255."""

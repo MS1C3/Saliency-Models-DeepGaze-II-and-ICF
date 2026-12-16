@@ -13,7 +13,7 @@ and loads the MIT1003 dataset once when running both.
 
 Prerequisites:
     - Converted PyTorch weights (deepgaze2_official.pt and/or icf_official.pt) and
-      centerbias.npy inside their respective checkpoints/ subdirectories.
+        centerbias.npy inside checkpoints/ directory.
     - Cached MIT1003 HDF5 dataset under datasets/MIT1003/ (run prepare_mit1003.py first).
 
 Usage:
@@ -79,22 +79,26 @@ def compute_scores_for_model(
 
     Args:
         display_name: Human-readable model name for progress bar and logging.
-        loader: Callable taking `ckpt_path` and returning a loaded PyTorch model.
+        loader: Callable (a lambda) taking `ckpt_path` and returning a loaded PyTorch model.
         ckpt_path: Path to the converted `.pt` checkpoint.
         cb_path: Path to the `centerbias.npy` template file.
         out_path: Destination `.npy` path for the `(10, N_stimuli)` score matrix.
         stimuli: Loaded pysaliency MIT1003 stimuli object.
         fixations: Loaded pysaliency MIT1003 fixations object.
-        device: Torch device string (`"cuda"` or `"cpu"`).
+        device: Torch device string ("cuda" or "cpu").
     """
     if not ckpt_path.exists():
         print(f"[SKIP] {display_name}: checkpoint not found at {ckpt_path}")
         return
 
     print(f"\n=== Computing 10-head scores for {display_name} ===")
-    model = loader(ckpt_path).to(device)
-    model.eval()
-
+    # .to and .eval are done here to avoid repeated calls inside the loop.
+    # Both come from PyTorch base class torch.nn.Module.
+    # loader() instantiates the model and overwrites the 10 readout heads' conv weights/biases, sigmas (blur), and alphas (center-bias)
+    # with the trained values from the converted .pt checkpoint (originally extracted from the TensorFlow .data-* shard).
+    model = loader(ckpt_path).to(device) # .to recursively moves all model parameters and buffers to the specified device.
+    model.eval() # Safe Guard: Set model to evaluation mode (disables dropout, batchnorm, etc.).
+    
     cb_template = np.load(cb_path)
     n_stimuli = len(stimuli)
     # Matrix S[k, i] stores mean log-density of readout head k at human fixations on image i
