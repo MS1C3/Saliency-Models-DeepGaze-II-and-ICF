@@ -54,12 +54,13 @@ Usage:
     convert_icf_tf_checkpoint('checkpoints/ICF/ICF.ckpt', 'checkpoints/ICF/icf_official.pt')
     icf = OfficialICF.load('checkpoints/ICF/icf_official.pt').to('cuda')
 """
+from pathlib import Path
 import math
-
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from collections.abc import Iterable
 
 VGG_BLOCKS = [2, 2, 4, 4, 4]
 VGG_CHANNELS = [64, 128, 256, 512, 512]
@@ -171,13 +172,29 @@ def blur41(x: torch.Tensor, sigma: torch.Tensor, taps: int = 41) -> torch.Tensor
     return F.conv2d(x, k.view(1, 1, 1, -1))
 
 def _log_normalize(x: torch.Tensor) -> torch.Tensor:
-    """Normalize spatial log-density map (B, 1, H, W) so sum(exp(x)) == 1 per batch item."""
+    """Apply spatial log-softmax across (H, W) so each map represents a valid log-density.
+
+    Subtracts logsumexp over all spatial locations (1, H, W) independently for each item in the batch,
+    ensuring torch.exp(out).sum(dim=(1, 2, 3)) == 1.0 without floating-point overflow or underflow.
+
+    Args:
+        x: Unnormalized spatial log-logit tensor of shape (B, 1, H, W).
+    Returns:
+        Normalized log-density tensor of shape (B, 1, H, W) where the exponentiated
+        values sum to 1.0 across all pixels for each batch element.
+    """
+    # Flatten (1, H, W) -> (H*W) = 1D vector of all pixels per batch item,
+    # compute log-sum-exp across all pixels, and reshape to (B, 1, 1, 1) to broadcast.
+    # Subtract logsumexp constant from x (every pixel) is equal to
+    # dividing every pixel's unnormalised density by the total sum over the image.  
     return x - torch.logsumexp(x.flatten(1), 1).view(-1, 1, 1, 1)
 
 class OfficialModel(nn.Module):
     """Base class for Kümmerer et al. (ICCV 2017) 10-head saliency models (DeepGaze II & ICF)."""
 
     feature_channels: int  # Subclasses must define (2560 for DeepGaze II, 30 for ICF).
+    # The final resolution of the feature map entering the 1×1 readout network
+    # relative to the original full-resolution (H, W) image.
     grid_downsample: int  # 4 for DeepGaze II, 8 for ICF.
     strict_load: bool = True
 
@@ -216,24 +233,63 @@ class OfficialModel(nn.Module):
         raise NotImplementedError
 
     @torch.no_grad()
-    def forward(self, image: torch.Tensor, log_centerbias: torch.Tensor, members=None, return_members: bool = False):
-        """
-        Compute ensemble (and optionally per-head) log_density maps (B, H, W).
-        image (B,3,H,W) RGB 0..255; log_centerbias (B,1,H,W) -> log density (B,H,W).
+    def forward(self, image: torch.Tensor, log_centerbias: torch.Tensor, members: Iterable[int] | None = None, return_members: bool = False) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
+        """Compute ensemble (and optionally per-head) log-density saliency maps at native resolution.
+
+        Extracts shared backbone features on a '1 / grid_downsample' spatial grid,
+        runs each selected readout head (1x1 convs -> Gaussian blur -> scaled log center-bias),
+        upsamples each head's grid prediction back to (H, W) via nearest-neighbor block repetition,
+        and combines the heads via an equal-weight log-space mixture (logsumexp).
+
+        Args:
+            image: Input RGB image batch of shape (B, 3, H, W) with float pixel values in [0, 255].
+            log_centerbias: Normalized log-density center-bias prior of shape (B, 1, H, W).
+            members: Optional iterable of readout head indices to evaluate (e.g., [0, 1, 2]).
+                Defaults to None, which evaluates all len(self.readouts) heads (0..9).
+            return_members: If True, return (ens, outs) containing both the ensemble map and all individual head maps.
+                Otherwise return ens only.
+        Returns:
+            If return_members is False:
+                ens: Ensemble log-density tensor of shape (B, H, W) normalized so exp(ens) sums to 1.0 over (H, W) for each image.
+            If return_members is True:
+                Tuple (ens, outs) where ens has shape (B, H, W) and outs has shape (K, B, H, W)
+                containing the normalized log-density map for each of the K evaluated readout heads.
         """
         H, W = image.shape[-2:]
-        g = self.grid_downsample
-        feats = self.features(image)
-        cb_grid = tf_avg_pool_same(log_centerbias, g)
+        g = self.grid_downsample # Coarse readout stride (4 for DeepGaze II, 8 for ICF).
+        # Both feats (extracted feat grid) and cb_grid have the exact same downsampled (H_g, W_g) grid,
+        # where H_g=ceil(H/g) and W_g=ceil(W/g).
+        # Extract shared backbone features on the coarse (ceil(H/g), ceil(W/g)) grid.
+        feats = self.features(image) # DeepGaze II: (B, 2560, ceil(H/4), ceil(W/4)). ICF: (B, 30, ceil(H/8), ceil(W/8)).
+        # Center bias log-density on the coarse grid. Downsample log center-bias to the exact same coarse grid using TF-compatible SAME avg pooling.
+        cb_grid = tf_avg_pool_same(log_centerbias, g) # DeepGaze II: (B, 1, ceil(H/4), ceil(W/4)). ICF: (B, 1, ceil(H/8), ceil(W/8)).
+
         members = range(len(self.readouts)) if members is None else members
         outs = []
         for k in members:
-            ro = self.readouts[k]
-            s = ro.saliency(feats) + ro.alpha * cb_grid
-            s = _log_normalize(s)
-            s = s.repeat_interleave(g, dim=2).repeat_interleave(g, dim=3)[:, :, :H, :W]
-            outs.append(_log_normalize(s)[:, 0])
+            ro = self.readouts[k] # The ReadoutNetwork instance.
+            # Apply alpha-weighted center-bias log-density to the blurred 1x1 readout logits.
+            # This is done element-wise due to the same grid dimension between feats and cb_grid.
+            s = ro.saliency(feats) + ro.alpha * cb_grid # Shape: (B, 1, H_g, W_g).
+            # Normalize to a valid log-probability distribution over the coarse grid.
+            s = _log_normalize(s) # Shape: (B, 1, H_g, W_g).
+            # Upsample coarse grid back to native (H, W) by repeating each cell into a g x g block and cropping padding.
+            # .repeat_interleave(g, dim=2) duplicates every row g times along height (dim=2), turning height H_g into H_g * g.
+            # .repeat_interleave(g, dim=3) duplicates every column g times along width (dim=3), turning width W_g into W_g * g.
+            # Together, each single grid cell becomes a flat g × g block of identical values (nearest-neighbor upsampling).
+            # Because H_g = ceil(H/g), H_g*g can be slightly larger than H. Slicing :H, :W trims off those extra padded pixels
+            # on the bottom and right edges so s matches the exact input dimensions (B, 1, H, W).
+            # It stays pixel-aligned because both downsampling and upsampling anchor at index (0, 0) (top-left)
+            # with the exact same stride g, putting any padding exclusively on the bottom and right edges.
+            s = s.repeat_interleave(g, dim=2).repeat_interleave(g, dim=3)[:, :, :H, :W] # Shape: (B, 1, H, W).
+            # Re-normalize at full (H, W) resolution (accounts for cropped border blocks) and drop channel dim -> (B, H, W).
+            # Upsampling might results in the log sum no longer 1, hence log normalise again.
+            outs.append(_log_normalize(s)[:, 0]) # [:, 0] turns (B, 1, H, W) into (B, H, W).
+
+        # Stack per-head log-densities -> (K, B, H, W). Each head was (B, H, W). 
         outs = torch.stack(outs)
+        # In log-probability space, the ensemble prediction is the arithmetic average (equal-weight mixture) of the K probability maps.
+        # torch.logsumexp(outs, 0) collapses axis 0 (the K heads). Subtracting is equal to dividing to K.
         ens = torch.logsumexp(outs, 0) - math.log(len(outs))
         return (ens, outs) if return_members else ens
 
@@ -501,14 +557,29 @@ class OfficialICF(OfficialModel):
 # -------- Shared Utilities (Center-Bias Rescaling, TF Reference Runner, File Collector) --------
 
 def centerbias_for_image(template, shape: tuple[int, int]) -> np.ndarray:
-    """Official recipe: nearest-neighbour rescale of the 1024x1024 template, renormalized."""
+    """Rescale and renormalize the 2D log-density center-bias template to a target image shape.
+
+    Follows Kümmerer et al.'s official preprocessing recipe https://github.com/matthias-k/DeepGaze/blob/main/Examples.ipynb:
+    resizes the fixed 1024 x 1024 spatial center-bias prior to (H, W) using nearest-neighbor interpolation (order=0),
+    then subtracts logsumexp so that exp(cb) sums to 1.0 across all pixels of the resized grid.
+
+    Args:
+        template: Loaded 2D NumPy array (e.g., shape (1024, 1024)) containing log-density prior values,
+            or a filesystem path (str or Path) to centerbias.npy.
+        shape: Target spatial dimensions (H, W) matching the stimulus image.
+    Returns:
+        2D np.ndarray of shape (H, W) containing normalized log-density values such that np.sum(np.exp(cb)) == 1.0.
+    """
     from scipy.ndimage import zoom
     from scipy.special import logsumexp
 
     if isinstance(template, str):
         template = np.load(template)
+
     H, W = shape
+    # Resizes the fixed (1024,1024) cb_template to match the exact (H,W) of the stimulus using nearest-neighbor interpolation.
     cb = zoom(template, (H / template.shape[0], W / template.shape[1]), order=0, mode="nearest")
+    # Renormalizes the resized 2D array in log space so that the sum of weights = 1.
     return cb - logsumexp(cb)
 
 def run_tf_model(ckpt_prefix: str, images: list[np.ndarray], log_centerbiases: list[np.ndarray]) -> list[np.ndarray]:
