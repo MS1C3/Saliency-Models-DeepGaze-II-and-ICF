@@ -244,3 +244,8 @@ datasets/*/
 
 # Generated output of visualize_mit1003.py
 Image verification/
+
+# Training runs of ModelsFromScratch (checkpoints, history, folds) doesn't need to be uploaded I believe
+runs/
+*.pkl
+
